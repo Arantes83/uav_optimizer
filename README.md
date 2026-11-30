@@ -22,8 +22,8 @@ The current supported panel flow is:
 ```text
 -> MeshForge UAV / Mesh Pre-Processing
 -> MeshForge UAV / QEM Simplification
--> MeshForge UAV / Quad Retopology
--> MeshForge UAV / Grid Seams
+-> MeshForge UAV / Quad Retopology (QuadriFlow, QuadWild, or AutoRemesher)
+-> MeshForge UAV / Generate UV Seams (Grid, Adaptive, or Hybrid)
 -> MeshForge UAV / UV Unwrapping
 -> MeshForge UAV / Island Packing
 -> MeshForge UAV / Texture Baking
@@ -37,8 +37,12 @@ The current supported panel flow is:
 - Remove duplicate vertices, degenerate faces, spikes, and inconsistent mesh data
 - Simplify meshes with Blender decimation, True QEM, or edge-length driven reduction
 - Preserve the source mesh through rollback-safe simplification and LOD workflows
-- Retopologize with QuadriFlow, QuadWild, Voxel Remesh, or terrain-oriented Grid Projection
-- Generate grid seams without separating the source object
+- Retopologize with QuadriFlow, QuadWild, AutoRemesher, Voxel Remesh, or terrain-oriented Grid Projection
+- Generate UV seams with Grid, geometry-aware Adaptive, or spatial/geometry Hybrid methods
+- Preview Adaptive or Hybrid seams, then apply or cancel without changing mesh topology
+- Generate Adaptive or Hybrid seams alone, or compare bounded unwrap candidates before packing
+- Preserve existing UV maps and optionally keep existing seams during Adaptive or Hybrid generation
+- Export seam, chart, unwrap, and post-packing metrics in JSON or CSV
 - Unwrap UVs through Blender-native Smart UV Project, Angle Based, Conformal, and Minimum Stretch flows
 - Equalize texel density and report UV coverage, stretch, density, flipped faces, and out-of-bounds UVs
 - Pack UV islands with Auto, UVPackmaster Addon, C++ Native, or Blender Native execution routes
@@ -53,6 +57,8 @@ The current supported panel flow is:
 - Reconnect baked maps automatically into Blender material node graphs
 - Generate LOD0 as a real source copy, then build progressive LOD meshes in a dedicated collection
 - Export active, selected, or generated LOD assets as FBX packages for Unreal Engine or Unity
+
+See [Adaptive and Hybrid Seams](Documentation/ADAPTIVE_SEAMS.md) for algorithm details, controls, limits, and test results.
 
 ## Packing Backends
 
@@ -77,6 +83,7 @@ Required:
 
 Optional but supported:
 
+- Official AutoRemesher `1.2.0` Windows x64 runtime, installed locally with `scripts/install_autoremesher.ps1` or selected in add-on preferences
 - UVPackmaster installed and enabled as a Blender add-on for the `UVPackmaster Addon` engine
 - Visual Studio 2022 Build Tools on Windows for rebuilding the C++ UV packer
 
@@ -104,6 +111,18 @@ Copy or symlink this folder into Blender's add-on directory:
 ```
 
 Then restart Blender or use `Refresh`, and enable `MeshForge UAV` in the add-ons list.
+
+### AutoRemesher Runtime
+
+The AutoRemesher executable is not stored in Git. Install the pinned official Windows x64 release from the project root:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\install_autoremesher.ps1
+```
+
+The script checks the upstream ZIP SHA-256, builds and validates a sibling staging folder, then switches the verified `1.2.0` runtime into the active path. It restores the previous runtime if that switch fails. The runtime folder is ignored by Git. In Blender, choose `AutoRemesher` in `Quad Retopology`. An empty executable preference uses the local runtime. Set a manual executable in the add-on preferences when needed.
+
+See [AutoRemesher integration](Documentation/AUTOREMESHER.md) for supported controls, limitations, logs, metrics, and tests.
 
 ## Generated Project Data
 
@@ -232,6 +251,7 @@ uav_optimizer/
 
 - README entry page: [README.md](README.md)
 - Header image: [Documentation/Images/MeshForgeUAV.png](Documentation/Images/MeshForgeUAV.png)
+- AutoRemesher: [Documentation/AUTOREMESHER.md](Documentation/AUTOREMESHER.md)
 
 ## Development
 

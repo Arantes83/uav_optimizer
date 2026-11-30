@@ -14,6 +14,7 @@ Legacy Python/subprocess helpers are kept internal for compatibility with older 
 
 import bpy
 import bmesh
+import json
 import math
 import random
 import time
@@ -335,6 +336,48 @@ def _store_pack_run_stats(obj, bm, uv_layer, props, method_name, elapsed, iterat
     props.last_time = float(elapsed)
     props.last_method = method_name
     return occupancy
+
+
+def _record_adaptive_packing_metrics(obj, bm, uv_layer, packing_props):
+    """Attach post-pack metrics to the Adaptive Seams record for this object."""
+    try:
+        scene_props = bpy.context.scene.uav_props
+        if scene_props.adaptive_last_object != obj or not scene_props.adaptive_last_metrics_json:
+            return
+        metrics = json.loads(scene_props.adaptive_last_metrics_json)
+        islands = _get_uv_islands(bm, uv_layer)
+        occupancy = min(sum(_area(faces, uv_layer) for faces in islands), 1.0) if islands else 0.0
+        from .op_uv import _collect_uv_stats
+        uv_quality = _collect_uv_stats(bm, uv_layer)
+        after = {
+            "islands": len(islands),
+            "occupancy": occupancy,
+            "occupancy_percent": occupancy * 100.0,
+            "coverage_percent": uv_quality["coverage"],
+            "average_stretch": uv_quality["avg_stretch"],
+            "average_density": uv_quality["avg_density"],
+            "minimum_density": uv_quality["min_density"],
+            "maximum_density": uv_quality["max_density"],
+            "flipped_faces": uv_quality["flipped"],
+            "out_of_bounds_faces": uv_quality["out_of_bounds"],
+            "out_of_bounds": _layout_is_out_of_bounds(islands, uv_layer),
+            "method": getattr(packing_props, "last_method", ""),
+            "elapsed_seconds": float(getattr(packing_props, "last_time", 0.0)),
+        }
+        metrics["after_packing"] = after
+        metrics["packing"] = {"status": "completed", **after}
+        metrics["stage"] = "after_packing"
+        scene_props.adaptive_last_metrics_json = json.dumps(
+            metrics, ensure_ascii=False, allow_nan=False, indent=2,
+        )
+        scene_props.adaptive_last_summary = (
+            f"{metrics.get('seam_count', 0):,} seams | "
+            f"{len(islands):,} UV islands | pack {occupancy * 100.0:.1f}%"
+        )
+    except Exception:
+        # Packing must remain successful if an optional Adaptive metrics record
+        # is stale or cannot be updated.
+        return
 
 
 def _cpp_pack_available():
@@ -1175,6 +1218,7 @@ class UAV_OT_uv_pack(Operator):
                     iterations=1,
                 )
                 bmesh.update_edit_mesh(obj.data)
+                _record_adaptive_packing_metrics(obj, bm, uv_layer, uvp)
                 if not was_edit:
                     bpy.ops.object.mode_set(mode='OBJECT')
                 self.report({'INFO'}, f"{msg} Occupancy: {occupancy*100:.1f}%.")
@@ -1194,6 +1238,7 @@ class UAV_OT_uv_pack(Operator):
         else:
             run_blender_native_pack(obj, bm, uv_layer, uvp, self.report)
         bmesh.update_edit_mesh(obj.data)
+        _record_adaptive_packing_metrics(obj, bm, uv_layer, uvp)
 
         if not was_edit:
             bpy.ops.object.mode_set(mode='OBJECT')

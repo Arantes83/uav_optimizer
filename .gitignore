@@ -1,6 +1,37 @@
 __pycache__/
-*.pyc
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
 tests/
+
+# Blender backups and local logs
+*.blend1
+*.blend2
+*.log
+*.tmp
+*.temp
+
+# Operating-system files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Generated package and build output
+/dist/
+/build/
+uvpack_cpp/build/
+uvpack_cpp/CMakeFiles/
+uvpack_cpp/CMakeCache.txt
+uvpack_cpp/compile_commands.json
+uvpack_cpp/*.dll
+uvpack_cpp/*.lib
+uvpack_cpp/*.exp
+uvpack_cpp/*.exe
+uvpack_cpp/*.o
+uvpack_cpp/*.a
+
+third_party/autoremesher/runtime/
 .vscode/
 .edge_profile/
 puppeteer-config.json
@@ -23,4 +54,12 @@ render_retopo_quads_diagram.ps1
 retopo_quads_diagram.md
 retopo_quads_diagram.png
 retopo_quads_diagram.svg
-.gitignore
+tests/test_adaptive_seams_core.py
+tests/test_adaptive_seams_ui.py
+tests/test_autoremesher_packaging.py
+tests/test_autoremesher_ui.py
+tests/test_autoremesher.py
+tests/blender/test_adaptive_seams_integration.py
+tests/blender/test_autoremesher_modal_ui.py
+tests/blender/test_autoremesher_integration.py
+tests/blender/test_autoremesher_modal.py

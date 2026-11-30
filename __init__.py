@@ -6,7 +6,7 @@ bl_info = {
     "location": "View3D > UI > MeshForge UAV",
     "description": (
         "MeshForge UAV photogrammetry / LiDAR post-processing pipeline. "
-        "Pre-processing, QEM decimation, quad retopology (QuadriFlow, QuadWild, "
+        "Pre-processing, QEM decimation, quad retopology (QuadriFlow, QuadWild, AutoRemesher, "
         "Voxel, Grid Projection), grid seam generation, native Blender UV unwrap, "
         "advanced UV island packing, Albedo / AO / Normal map baking, LOD generation, "
         "and engine-ready FBX export."
@@ -43,11 +43,15 @@ for _d in (_dll_dir, _uvpack_dll_dir):
 if "bpy" in locals():
     import importlib
     from . import (
-        addon_images, properties, qem_core, uv_utils, mesh_health, uvpm_bridge, uvpm_addon, op_preprocess, op_qem, op_quadriflow, op_quadwild,
-        op_shrinkwrap, op_voxel, op_seam, op_uv, op_packing, op_bake, op_lod, op_export, ui,
+        addon_images, properties, autoremesher_core, autoremesher_runtime,
+        qem_core, uv_utils, mesh_health, uvpm_bridge, uvpm_addon, op_preprocess, op_qem, op_quadriflow, op_quadwild, op_autoremesher,
+        op_shrinkwrap, op_voxel, adaptive_seams_core, op_seam, op_adaptive_seams,
+        op_uv, op_packing, op_bake, op_lod, op_export, ui,
     )
     importlib.reload(addon_images)
     importlib.reload(properties)
+    importlib.reload(autoremesher_core)
+    importlib.reload(autoremesher_runtime)
     importlib.reload(qem_core)
     importlib.reload(uv_utils)
     importlib.reload(mesh_health)
@@ -57,9 +61,12 @@ if "bpy" in locals():
     importlib.reload(op_qem)
     importlib.reload(op_quadriflow)
     importlib.reload(op_quadwild)
+    importlib.reload(op_autoremesher)
     importlib.reload(op_shrinkwrap)
     importlib.reload(op_voxel)
+    importlib.reload(adaptive_seams_core)
     importlib.reload(op_seam)
+    importlib.reload(op_adaptive_seams)
     importlib.reload(op_uv)
     importlib.reload(op_packing)
     importlib.reload(op_bake)
@@ -72,6 +79,7 @@ from . import addon_images
 
 from .properties import (
     UAVOptimizerProperties, UAVQuadWildProperties,
+    UAVAutoRemesherProperties, UAVAutoRemesherPreferences,
     UAVUVStandardMethodsProperties,
     UAVUVPackProperties, UAVBakeProperties, UAVLODProperties,
     UAVExportProperties,
@@ -89,14 +97,23 @@ from .op_preprocess import UAV_OT_preprocess
 from .op_qem        import UAV_OT_qem_simplify
 from .op_quadriflow import UAV_OT_quadriflow
 from .op_quadwild   import UAV_OT_quadwild
+from .op_autoremesher import UAV_OT_autoremesher_retopo, UAV_OT_autoremesher_export_metrics
 from .op_shrinkwrap import UAV_OT_shrinkwrap_retopo
 from .op_voxel      import UAV_OT_voxel_retopo
 from .op_seam       import UAV_OT_trace_grid_seams
+from .op_adaptive_seams import (
+    UAV_OT_generate_adaptive_seams,
+    UAV_OT_generate_adaptive_seams_and_unwrap,
+    UAV_OT_preview_adaptive_seams,
+    UAV_OT_export_adaptive_seam_metrics,
+)
 
 classes = (
     # PropertyGroups must come before any operator or panel that uses them
     UAVOptimizerProperties,
     UAVQuadWildProperties,
+    UAVAutoRemesherProperties,
+    UAVAutoRemesherPreferences,
     UAVUVStandardMethodsProperties,
     UAVUVPackProperties,
     UAVBakeProperties,
@@ -113,11 +130,17 @@ classes = (
     UAV_OT_qem_simplify,
     UAV_OT_quadriflow,
     UAV_OT_quadwild,
+    UAV_OT_autoremesher_retopo,
+    UAV_OT_autoremesher_export_metrics,
     UAV_OT_shrinkwrap_retopo,
     UAV_OT_voxel_retopo,
 
     # UV & Unwrapping
     UAV_OT_trace_grid_seams,
+    UAV_OT_preview_adaptive_seams,
+    UAV_OT_generate_adaptive_seams,
+    UAV_OT_generate_adaptive_seams_and_unwrap,
+    UAV_OT_export_adaptive_seam_metrics,
     UAV_OT_uv_unwrap,
     UAV_OT_uv_equalize_texel,
     UAV_OT_uv_island_stats,
@@ -136,6 +159,7 @@ classes = (
 SCENE_PROPS = (
     ("uav_props", UAVOptimizerProperties),
     ("uav_quadwild_props", UAVQuadWildProperties),
+    ("uav_autoremesher_props", UAVAutoRemesherProperties),
     ("uav_uvpack_props", UAVUVPackProperties),
     ("uav_bake_props", UAVBakeProperties),
     ("uav_lod_props", UAVLODProperties),
