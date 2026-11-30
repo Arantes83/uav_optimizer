@@ -43,7 +43,7 @@ The current supported panel flow is:
 - Equalize texel density and report UV coverage, stretch, density, flipped faces, and out-of-bounds UVs
 - Pack UV islands with Auto, UVPackmaster Addon, C++ Native, or Blender Native execution routes
 - Prefer `UVPackmaster Addon -> C++ Native -> Blender Native` automatically in `Auto (Optimized)`
-- Integrate UVPackmaster as a Blender add-on using the ZenUV-style store, transfer, invoke, and restore flow
+- Integrate UVPackmaster as a Blender add-on using store, transfer, invoke, and restore flow
 - Group all UVPackmaster controls directly inside the main `Island Packing` panel
 - Forward UVPackmaster margin, rotation, scale mode, lock overlapping, advanced heuristic, and heuristic timeout values
 - Run UVPackmaster direct calls with a safe finite heuristic timeout when `Search Time` is zero
@@ -141,7 +141,7 @@ The script locates a compatible Visual Studio 2022 installation, builds `uvpack_
 
 ## UVPackmaster Addon Integration
 
-MeshForge UAV treats UVPackmaster as a Blender add-on installed by the user. The integration follows the same architectural model used by ZenUV:
+MeshForge UAV treats UVPackmaster as a Blender add-on installed by the user.:
 
 ```text
 Detect add-on -> Select version gate -> Store UVPM props -> Transfer MeshForge UAV props -> Invoke bpy.ops.uvpackmaster3.pack() -> Restore UVPM props -> Update MeshForge UAV stats
@@ -166,7 +166,7 @@ Current behavior:
 - Renamed the add-on display name from `UAV Topology Optimizer` to `MeshForge UAV`
 - Updated the Blender sidebar category to `MeshForge UAV`
 - Added the `Documentation/Images/MeshForgeUAV.png` README header image
-- Added `uvpm_addon.py` for ZenUV-style UVPackmaster add-on integration
+- Added `uvpm_addon.py` for UVPackmaster add-on integration
 - Added `UVPackmaster Addon` as an exposed packing engine
 - Reduced the visible packing engine surface to `Auto`, `UVPackmaster Addon`, `Blender Native`, and `C++ Native`
 - Updated `Auto (Optimized)` to prefer `UVPackmaster Addon`, then `C++ Native`, then `Blender Native`
