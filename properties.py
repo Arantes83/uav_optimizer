@@ -4,7 +4,7 @@ from bpy.props import (
     EnumProperty, StringProperty, FloatVectorProperty,
     PointerProperty,
 )
-from bpy.types import Collection, PropertyGroup
+from bpy.types import AddonPreferences, Collection, PropertyGroup
 
 
 UV_PACK_ENGINE_ITEMS = (
@@ -18,6 +18,26 @@ UV_PACK_ENGINE_ITEMS = (
      "Same algorithm compiled to native C++ - 80-100x faster than Python. "
      "Requires lib_uvpack compiled from uvpack_cpp/ with CMake"),
 )
+
+
+def _apply_adaptive_seam_preset(self, _context):
+    values = {
+        "TERRAIN": (70.0, 0.25, 12, 0.15, 0.8, 1.1),
+        "ARCHITECTURE": (35.0, 0.3, 12, 0.25, 0.45, 3.2),
+        "ORGANIC": (105.0, 0.9, 8, 0.2, 0.7, 1.4),
+        "HARD_SURFACE": (28.0, 0.55, 14, 0.2, 0.4, 3.6),
+        "BALANCED": (60.0, 0.5, 8, 0.25, 0.55, 2.0),
+    }.get(self.adaptive_seam_preset)
+    if values is None:
+        return
+    (
+        self.adaptive_feature_angle,
+        self.adaptive_curvature_sensitivity,
+        self.adaptive_island_count_preference,
+        self.adaptive_minimum_island_area,
+        self.adaptive_seam_length_weight,
+        self.adaptive_feature_preservation_weight,
+    ) = values
 
 class UAVOptimizerProperties(PropertyGroup):
 
@@ -296,6 +316,7 @@ class UAVOptimizerProperties(PropertyGroup):
         items=[
             ('QUADRIFLOW', "QuadriFlow", "Native flow-based algorithm. Excellent for organic terrain"),
             ('QUADWILD',   "QuadWild",   "Feature-preserving algorithm. Best for architecture and sharp cliffs"),
+            ('AUTOREMESHER', "AutoRemesher", "External official AutoRemesher CLI. Flexible quad remeshing"),
             ('VOXEL',      "Voxel Remesh","Blender's native fast projection. Best for quick prototyping"),
             ('SHRINKWRAP', "Grid Projection","Top-down Z-axis projection. Perfect XYZ alignment for terrains, but stretches on vertical cliffs"),
         ],
@@ -372,8 +393,18 @@ class UAVOptimizerProperties(PropertyGroup):
     )
 
     # ==========================================
-    # 4. Grid Seams
+    # 4. UV Seams
     # ==========================================
+    seam_method: EnumProperty(
+        name="Seam Method",
+        description="Choose grid cuts or geometry-aware adaptive segmentation",
+        items=[
+            ('GRID', "Grid", "Trace seams along regular X/Y/Z planes"),
+            ('ADAPTIVE', "Adaptive", "Segment face adjacency using geometry-aware costs"),
+            ('HYBRID', "Hybrid", "Keep spatial grid regions and refine seams by geometry inside each region"),
+        ],
+        default='GRID',
+    )
     chunk_cols: IntProperty(
         name="Columns (X)",
         description="Number of vertical slices along the X-axis to mathematically cut the mesh and trace UV seams",
@@ -393,6 +424,98 @@ class UAVOptimizerProperties(PropertyGroup):
         name="Timer Interval (s)",
         description="Seconds between each bisect cut in the modal loop. Lower = faster total time but less UI responsiveness on heavy meshes",
         default=0.01, min=0.001, max=1.0, precision=3
+    )
+    adaptive_seam_preset: EnumProperty(
+        name="Preset",
+        description="Experimental starting values for common mesh types",
+        items=[
+            ('BALANCED', "Balanced", "General starting values"),
+            ('TERRAIN', "Terrain", "Fewer seams and low fragmentation for open terrain"),
+            ('ARCHITECTURE', "Architecture", "Protect planar transitions and architectural edges"),
+            ('ORGANIC', "Organic", "Increase curvature response for rounded forms"),
+            ('HARD_SURFACE', "Hard Surface", "Strongly preserve sharp changes in surface direction"),
+        ],
+        default='BALANCED',
+        update=_apply_adaptive_seam_preset,
+    )
+    adaptive_feature_angle: FloatProperty(
+        name="Feature Angle",
+        description="Angle scale used to score normal changes. This is a cost input, not a hard seam threshold",
+        default=60.0, min=1.0, max=179.0, precision=1,
+    )
+    adaptive_curvature_sensitivity: FloatProperty(
+        name="Curvature Sensitivity",
+        description="Weight of the edge-normal-change per edge-length proxy in feature scoring",
+        default=0.5, min=0.0, max=1.0, precision=2,
+    )
+    adaptive_island_count_preference: IntProperty(
+        name="Island Count Preference",
+        description="Preferred number of connected face charts. Existing boundaries can force a higher count",
+        default=8, min=1, max=128,
+    )
+    adaptive_minimum_island_area: FloatProperty(
+        name="Minimum Island Area (%)",
+        description="Merge connected charts smaller than this percentage of total mesh surface area",
+        default=0.25, min=0.0, max=25.0, precision=2,
+    )
+    adaptive_seam_length_weight: FloatProperty(
+        name="Seam Length Weight",
+        description="Prefer shorter physical cuts when the chart count is held constant",
+        default=0.55, min=0.0, max=2.0, precision=2,
+    )
+    adaptive_feature_preservation_weight: FloatProperty(
+        name="Feature Preservation Weight",
+        description="Prefer chart boundaries at stronger geometric features",
+        default=2.0, min=0.0, max=4.0, precision=2,
+    )
+    adaptive_preserve_existing_seams: BoolProperty(
+        name="Preserve Existing Seams",
+        description="Keep existing seam edges as fixed chart boundaries",
+        default=True,
+    )
+    adaptive_distortion_threshold: FloatProperty(
+        name="Distortion Threshold",
+        description="Stop candidate comparison when average normalized UV stretch reaches this value",
+        default=0.25, min=0.0, max=5.0, precision=3,
+    )
+    adaptive_max_iterations: IntProperty(
+        name="Maximum Iterations",
+        description="Maximum distinct island-count candidates tested by Generate Seams and Unwrap",
+        default=3, min=1, max=5,
+    )
+    adaptive_max_processing_time: FloatProperty(
+        name="Maximum Processing Time (s)",
+        description="Stop before starting another candidate when the time limit is reached",
+        default=30.0, min=1.0, max=600.0, precision=1, subtype='TIME',
+    )
+    hybrid_grid_cols: IntProperty(
+        name="Grid Cells X",
+        description="Number of spatial regions along world X; Hybrid marks existing mesh edges at region transitions",
+        default=2, min=1, max=100,
+    )
+    hybrid_grid_rows: IntProperty(
+        name="Grid Cells Y",
+        description="Number of spatial regions along world Y; Hybrid marks existing mesh edges at region transitions",
+        default=2, min=1, max=100,
+    )
+    hybrid_grid_levels: IntProperty(
+        name="Grid Cells Z",
+        description="Number of spatial regions along world Z; Hybrid marks existing mesh edges at region transitions",
+        default=1, min=1, max=100,
+    )
+    hybrid_boundary_shift: FloatProperty(
+        name="Boundary Shift",
+        description="Maximum grid-cell fraction used to test small boundary moves during seam-and-unwrap search",
+        default=0.25, min=0.0, max=0.45, precision=2,
+    )
+    adaptive_last_summary: StringProperty(
+        name="Last Adaptive Result", default="", options={'HIDDEN'},
+    )
+    adaptive_last_metrics_json: StringProperty(
+        name="Adaptive Metrics JSON", default="", options={'HIDDEN'}, maxlen=32767,
+    )
+    adaptive_last_object: PointerProperty(
+        name="Last Adaptive Mesh", type=bpy.types.Object, options={'HIDDEN'},
     )
 
     # ==========================================
@@ -650,6 +773,112 @@ class UAVQuadWildProperties(PropertyGroup):
         size=8, precision=3,
         default=[0.005, 0.02, 0.05, 0.10, 0.15, 0.20, 0.25, 0.3],
     )
+
+
+class UAVAutoRemesherProperties(PropertyGroup):
+    """Controls and last-run measurements for the official AutoRemesher CLI."""
+
+    target_mode: EnumProperty(
+        name="Target Mode",
+        description="Convert a quad count, source ratio or real surface density to the native target",
+        items=[
+            ('QUAD_COUNT', "Quad Count", "Set the native target quad count"),
+            ('RATIO', "Ratio", "Convert a fraction of the source triangle-equivalent count to quads"),
+            ('DENSITY', "Density", "Compute quads from world surface area in square metres"),
+        ],
+        default='QUAD_COUNT',
+    )
+    target_quad_count: IntProperty(
+        name="Target Quads",
+        description="Native AutoRemesher quad target. The actual count can differ from this target",
+        default=50000, min=4, max=1000000,
+    )
+    target_ratio: FloatProperty(
+        name="Keep Ratio",
+        description="Approximate fraction of source triangle-equivalent count, converted to quads",
+        default=0.25, min=0.001, max=1.0, precision=3,
+    )
+    target_density: FloatProperty(
+        name="Density",
+        description="Desired quads per square metre of evaluated world-space surface",
+        default=100.0, min=0.0001, max=1000000.0, precision=3,
+    )
+    target_tolerance_percent: FloatProperty(
+        name="Target Tolerance (%)",
+        description="Warn when the final quad count differs from the target by more than this percentage",
+        default=5.0, min=0.0, max=100.0, precision=1,
+    )
+    edge_scaling: FloatProperty(
+        name="Edge Scaling",
+        description="Native AutoRemesher edge scaling factor (1 to 4)",
+        default=1.0, min=1.0, max=4.0, precision=2,
+    )
+    sharp_edge_degrees: FloatProperty(
+        name="Sharp Edge Angle",
+        description="Native dihedral angle threshold for sharp features (30 to 180 degrees)",
+        default=90.0, min=30.0, max=180.0, precision=1,
+    )
+    smooth_normal_degrees: FloatProperty(
+        name="Smooth Normal Angle",
+        description="Native normal smoothing angle (0 to 180 degrees)",
+        default=0.0, min=0.0, max=180.0, precision=1,
+    )
+    adaptive_density: FloatProperty(
+        name="Adaptive Density",
+        description="Native adaptivity value (0 to 1). Higher values allow more local quad-size variation",
+        default=1.0, min=0.0, max=1.0, precision=2, subtype='FACTOR',
+    )
+    anisotropy: FloatProperty(
+        name="Anisotropy",
+        description="Native anisotropy value (0 to 1)",
+        default=1.0, min=0.0, max=1.0, precision=2, subtype='FACTOR',
+    )
+    max_processing_seconds: IntProperty(
+        name="Maximum Time (s)",
+        description="MeshForge process timeout. The external process is stopped when this time expires",
+        default=600, min=1, max=7200,
+    )
+
+    last_run_ok: BoolProperty(name="Last Run OK", default=False, options={'HIDDEN'})
+    last_object_name: StringProperty(name="Last Object", default="", options={'HIDDEN'})
+    last_message: StringProperty(name="Last Message", default="", options={'HIDDEN'})
+    last_log_path: StringProperty(name="Last Log", default="", subtype='FILE_PATH', options={'HIDDEN'})
+    last_cli_report: StringProperty(name="CLI Report", default="", options={'HIDDEN'})
+    last_metrics_json: StringProperty(name="Metrics JSON", default="", maxlen=65535, options={'HIDDEN'})
+    last_processing_seconds: FloatProperty(name="Last Processing Time", default=0.0, min=0.0, options={'HIDDEN'})
+    last_vertex_count: IntProperty(name="Last Vertices", default=0, min=0, options={'HIDDEN'})
+    last_edge_count: IntProperty(name="Last Edges", default=0, min=0, options={'HIDDEN'})
+    last_face_count: IntProperty(name="Last Faces", default=0, min=0, options={'HIDDEN'})
+    last_quad_count: IntProperty(name="Last Quads", default=0, min=0, options={'HIDDEN'})
+    last_triangle_count: IntProperty(name="Last Triangles", default=0, min=0, options={'HIDDEN'})
+    last_ngon_count: IntProperty(name="Last N-gons", default=0, min=0, options={'HIDDEN'})
+    last_quad_percent: FloatProperty(name="Last Quad Percent", default=0.0, min=0.0, max=100.0, options={'HIDDEN'})
+    last_area_m2: FloatProperty(name="Last Area", default=0.0, min=0.0, options={'HIDDEN'})
+    last_density: FloatProperty(name="Last Density", default=0.0, min=0.0, options={'HIDDEN'})
+    last_non_manifold_edges: IntProperty(name="Last Non-manifold", default=0, min=0, options={'HIDDEN'})
+    last_degenerate_faces: IntProperty(name="Last Degenerate", default=0, min=0, options={'HIDDEN'})
+    last_component_count: IntProperty(name="Last Components", default=0, min=0, options={'HIDDEN'})
+    last_target_error_percent: FloatProperty(name="Last Target Error", default=0.0, min=0.0, options={'HIDDEN'})
+
+
+class UAVAutoRemesherPreferences(AddonPreferences):
+    bl_idname = __package__.split(".", 1)[0]
+
+    executable_path: StringProperty(
+        name="AutoRemesher Executable",
+        description="Optional path to an external official AutoRemesher executable. Empty uses the local versioned runtime",
+        subtype='FILE_PATH',
+        default="",
+    )
+
+    def draw(self, context):
+        layout = self.layout
+        layout.label(text="AutoRemesher Runtime", icon='PLUGIN')
+        layout.prop(self, "executable_path")
+        layout.label(
+            text="An empty path detects third_party/autoremesher/runtime automatically.",
+            icon='INFO',
+        )
 
 
 class UAVUVStandardMethodsProperties(PropertyGroup):

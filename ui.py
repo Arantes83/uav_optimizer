@@ -1,6 +1,7 @@
 import bpy
 from bpy.types import Panel
 from . import addon_images
+from . import autoremesher_runtime
 from . import uvpm_addon
 
 
@@ -66,6 +67,7 @@ class UAV_PT_main_panel(Panel):
         scene  = context.scene
         props  = getattr(scene, "uav_props", None)
         qw     = getattr(scene, "uav_quadwild_props", None)
+        autoremesher = getattr(scene, "uav_autoremesher_props", None)
         uvp    = getattr(scene, "uav_uvpack_props", None)
         bake   = getattr(scene, "uav_bake_props", None)
         lod    = getattr(scene, "uav_lod_props", None)
@@ -76,6 +78,7 @@ class UAV_PT_main_panel(Panel):
             name for name, value in (
                 ("uav_props", props),
                 ("uav_quadwild_props", qw),
+                ("uav_autoremesher_props", autoremesher),
                 ("uav_uvpack_props", uvp),
                 ("uav_bake_props", bake),
                 ("uav_lod_props", lod),
@@ -203,6 +206,9 @@ class UAV_PT_main_panel(Panel):
             elif props.remesh_method == 'QUADWILD':
                 self._draw_quadwild(box, qw)
 
+            elif props.remesh_method == 'AUTOREMESHER':
+                self._draw_autoremesher(box, autoremesher, context)
+
             elif props.remesh_method == 'VOXEL':
                 col = box.column(align=True)
                 col.prop(props, "voxel_size")
@@ -217,15 +223,63 @@ class UAV_PT_main_panel(Panel):
                 col.prop(props, "grid_safety_margin",  text="Safety Margin")
                 box.operator("uav.shrinkwrap_retopo", icon='PLAY', text="Run Grid Projection")
 
-        # -- 4. Grid Seams --------------------------------------------
+        # -- 4. UV Seams ----------------------------------------------
         box = layout.box()
-        if self._draw_foldout_header(box, props, "ui_show_grid_seams", "4. Generate UV Grid Seams", icon='MESH_GRID'):
-            row = box.row(align=True)
-            row.prop(props, "chunk_cols", text="Cols (X)")
-            row.prop(props, "chunk_rows", text="Rows (Y)")
-            row.prop(props, "chunk_levels", text="Levels (Z)")
-            box.prop(props, "chunk_timer_interval", text="Timer Interval (s)")
-            box.operator("uav.trace_grid_seams", icon='MOD_BOOLEAN', text="Trace Grid Seams")
+        if self._draw_foldout_header(box, props, "ui_show_grid_seams", "4. Generate UV Seams", icon='MESH_GRID'):
+            box.prop(props, "seam_method", text="Method")
+            if props.seam_method == 'GRID':
+                row = box.row(align=True)
+                row.prop(props, "chunk_cols", text="Cols (X)")
+                row.prop(props, "chunk_rows", text="Rows (Y)")
+                row.prop(props, "chunk_levels", text="Levels (Z)")
+                box.prop(props, "chunk_timer_interval", text="Timer Interval (s)")
+                box.operator("uav.trace_grid_seams", icon='MOD_BOOLEAN', text="Trace Grid Seams")
+            else:
+                if props.seam_method == 'HYBRID':
+                    box.label(text="Spatial grid regions", icon='MESH_GRID')
+                    row = box.row(align=True)
+                    row.prop(props, "hybrid_grid_cols", text="Cells (X)")
+                    row.prop(props, "hybrid_grid_rows", text="Cells (Y)")
+                    row.prop(props, "hybrid_grid_levels", text="Cells (Z)")
+                    box.prop(props, "hybrid_boundary_shift")
+                box.prop(props, "adaptive_seam_preset", text="Preset")
+                column = box.column(align=True)
+                column.use_property_split = True
+                column.use_property_decorate = False
+                column.prop(props, "adaptive_feature_angle")
+                column.prop(props, "adaptive_curvature_sensitivity")
+                column.prop(props, "adaptive_island_count_preference")
+                column.prop(props, "adaptive_minimum_island_area")
+                column.prop(props, "adaptive_seam_length_weight")
+                column.prop(props, "adaptive_feature_preservation_weight")
+                column.prop(props, "adaptive_preserve_existing_seams")
+
+                box.separator()
+                box.label(text="Unwrap candidate search", icon='MODIFIER')
+                column = box.column(align=True)
+                column.use_property_split = True
+                column.use_property_decorate = False
+                column.prop(props, "adaptive_distortion_threshold")
+                column.prop(props, "adaptive_max_iterations")
+                column.prop(props, "adaptive_max_processing_time")
+
+                row = box.row(align=True)
+                row.operator("uav.preview_adaptive_seams", icon='HIDE_OFF', text="Preview")
+                generate_label = "Generate Hybrid Seams" if props.seam_method == 'HYBRID' else "Generate Adaptive Seams"
+                row.operator("uav.generate_adaptive_seams", icon='MOD_BOOLEAN', text=generate_label)
+                box.operator(
+                    "uav.generate_adaptive_seams_and_unwrap",
+                    icon='UV',
+                    text=("Generate Hybrid Seams and Unwrap" if props.seam_method == 'HYBRID'
+                          else "Generate Adaptive Seams and Unwrap"),
+                )
+                if props.adaptive_last_summary:
+                    box.label(text=f"Last result: {props.adaptive_last_summary}", icon='INFO')
+                    box.operator(
+                        "uav.export_adaptive_seam_metrics",
+                        icon='EXPORT',
+                        text="Export Metrics (JSON / CSV)",
+                    )
 
         # -- 5. UV Unwrapping -----------------------------------------
         box = layout.box()
@@ -710,4 +764,86 @@ class UAV_PT_main_panel(Panel):
 
         box.separator(factor=0.4)
         box.operator("uav.quadwild_retopo", icon='PLAY', text="Run QuadWild")
+
+    def _draw_autoremesher(self, box, props, context):
+        runtime = autoremesher_runtime.resolve_runtime(context)
+        status = box.box()
+        status_col = status.column(align=True)
+        status_col.label(text="Official AutoRemesher CLI", icon='CONSOLE')
+        status_col.label(
+            text=runtime.message,
+            icon='CHECKMARK' if runtime.executable else 'ERROR',
+        )
+        if runtime.executable:
+            status_col.label(text=str(runtime.executable), icon='FILE')
+        else:
+            status_col.label(
+                text="Install the local runtime or set a manual path below.",
+                icon='INFO',
+            )
+
+        preferences = autoremesher_runtime.get_addon_preferences(context)
+        if preferences:
+            status_col.prop(preferences, "executable_path", text="External executable")
+
+        col = box.column(align=True)
+        col.use_property_split = True
+        col.use_property_decorate = False
+        col.prop(props, "target_mode", text="Target")
+        if props.target_mode == 'QUAD_COUNT':
+            col.prop(props, "target_quad_count", text="Target Quads")
+        elif props.target_mode == 'RATIO':
+            col.prop(props, "target_ratio", text="Keep Ratio")
+        else:
+            col.prop(props, "target_density", text="Quads / m²")
+        col.prop(props, "target_tolerance_percent")
+
+        native = box.box()
+        native.label(text="Supported AutoRemesher Parameters", icon='PREFERENCES')
+        native_col = native.column(align=True)
+        native_col.use_property_split = True
+        native_col.use_property_decorate = False
+        native_col.prop(props, "edge_scaling")
+        native_col.prop(props, "sharp_edge_degrees")
+        native_col.prop(props, "smooth_normal_degrees")
+        native_col.prop(props, "adaptive_density")
+        native_col.prop(props, "anisotropy")
+        native_col.prop(props, "max_processing_seconds")
+
+        info = box.box()
+        info.label(text="The source mesh stays intact and is hidden after success.", icon='INFO')
+        info.label(text="Boundary, symmetry and detail toggles are not in the official CLI.")
+
+        run_row = box.row(align=True)
+        run_row.enabled = runtime.executable is not None
+        run_row.scale_y = 1.4
+        run_row.operator(
+            "uav.autoremesher_retopo",
+            icon='PLAY',
+            text="Run AutoRemesher",
+        )
+
+        if props.last_message:
+            result = box.box()
+            result.label(
+                text="Last run: " + props.last_message,
+                icon='CHECKMARK' if props.last_run_ok else 'ERROR',
+            )
+            if props.last_run_ok:
+                result.label(text=f"Faces {props.last_face_count:,} | Quads {props.last_quad_count:,} ({props.last_quad_percent:.1f}%)")
+                result.label(text=f"Vertices {props.last_vertex_count:,} | Edges {props.last_edge_count:,}")
+                result.label(text=f"Triangles {props.last_triangle_count:,} | N-gons {props.last_ngon_count:,}")
+                result.label(text=f"Non-manifold edges {props.last_non_manifold_edges:,} | Degenerate faces {props.last_degenerate_faces:,}")
+                result.label(text=f"Components {props.last_component_count:,} | Area {props.last_area_m2:.3f} m²")
+                result.label(text=f"Density {props.last_density:.2f} quads/m² | Target error {props.last_target_error_percent:.1f}%")
+                result.label(text=f"Time {props.last_processing_seconds:.2f}s")
+                if props.last_log_path:
+                    result.label(text=props.last_log_path, icon='FILE_TEXT')
+                result.operator(
+                    "uav.autoremesher_export_metrics",
+                    icon='EXPORT',
+                    text="Export Metrics JSON",
+                )
+            elif props.last_log_path:
+                result.label(text=props.last_log_path, icon='FILE_TEXT')
 

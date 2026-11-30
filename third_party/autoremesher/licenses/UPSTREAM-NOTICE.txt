@@ -1,0 +1,10 @@
+AutoRemesher 1.2.0 for Windows x64
+
+Upstream project: https://github.com/huxingyi/autoremesher
+Release asset: https://github.com/huxingyi/autoremesher/releases/download/1.2.0/autoremesher-1.2.0-win32-x86_64.zip
+Pinned upstream commit: d9ef96bd72f0b134dd7e51acf5904f32a5679704
+
+The upstream LICENSE and ACKNOWLEDGEMENTS files are preserved in this folder.
+The upstream project identifies AutoRemesher as MIT licensed. The acknowledgements
+file contains notices and license terms for third-party components and resources.
+Review that file together with the MIT license when redistributing the runtime.

@@ -1,0 +1,232 @@
+{
+  "manifest_format": 1,
+  "manifest_kind": "template",
+  "product": "AutoRemesher",
+  "source": {
+    "repository": "https://github.com/huxingyi/autoremesher",
+    "release_tag": "1.2.0",
+    "version": "1.2.0",
+    "commit": "d9ef96bd72f0b134dd7e51acf5904f32a5679704",
+    "commit_url": "https://github.com/huxingyi/autoremesher/commit/d9ef96bd72f0b134dd7e51acf5904f32a5679704",
+    "release_url": "https://github.com/huxingyi/autoremesher/releases/download/1.2.0/autoremesher-1.2.0-win32-x86_64.zip",
+    "archive_name": "autoremesher-1.2.0-win32-x86_64.zip",
+    "archive_sha256": "F6184622CEF84F0BCF032A0474DF44E2076F4C10C159F1AF0CB7230259AF7476"
+  },
+  "platform": {
+    "os": "windows",
+    "architecture": "x64",
+    "runtime_identifier": "windows-x64"
+  },
+  "runtime": {
+    "target_relative_path": "third_party/autoremesher/runtime/windows-x64/1.2.0",
+    "executable": "autoremesher.exe",
+    "local_manifest": "manifest.json"
+  },
+  "license": {
+    "spdx_id": "MIT",
+    "scope": "AutoRemesher upstream project license; bundled third-party notices are retained separately.",
+    "copyright": "Copyright (c) 2026 Dust3D Project <jeremy-at-dust3d dot org>.",
+    "acknowledgements_source": "licenses/UPSTREAM-ACKNOWLEDGEMENTS.html",
+    "acknowledged_dependencies": [
+      "CoMISo",
+      "libQEx",
+      "QuantumCD/Qt 5 Dark Fusion Palette",
+      "libigl",
+      "eigen",
+      "eigen/BFloat16 (TensorFlow)",
+      "OpenMesh",
+      "clapack",
+      "tinyobjloader",
+      "QtAwesome",
+      "QtWaitingSpinner",
+      "CGAL",
+      "Geogram",
+      "c-blosc",
+      "zlib",
+      "OpenEXR",
+      "OpenVDB",
+      "tbb",
+      "quad_cover",
+      "common-3d-test-models",
+      "meshoptimizer"
+    ],
+    "notice_files": [
+      {
+        "path": "licenses/UPSTREAM-LICENSE.txt",
+        "sha256": "1C334F5C8B5BF833D0BE8C15566AC9180C12750B836D8E2FAC88E9CB38C0E51E",
+        "size_bytes": 1099
+      },
+      {
+        "path": "licenses/UPSTREAM-ACKNOWLEDGEMENTS.html",
+        "sha256": "2320881D1800625028C8E2C2D9563291303D6F35160C325054AEA22F3C066E6A",
+        "size_bytes": 189372
+      },
+      {
+        "path": "licenses/UPSTREAM-NOTICE.txt",
+        "sha256": "8449BD0715889F2F6782BF283DED6979D09D784DACC0F7DF1ED7ECC2C3833EF0",
+        "size_bytes": 599
+      }
+    ]
+  },
+  "build": {
+    "source_commit_url": "https://github.com/huxingyi/autoremesher/tree/d9ef96bd72f0b134dd7e51acf5904f32a5679704",
+    "windows": {
+      "instructions": [
+        "Install Visual Studio 2022 with the Desktop development with C++ workload.",
+        "Install CMake 3.12 or later; the upstream instructions use it to build the bundled TBB source.",
+        "Install Qt 5.15.2 with the msvc2019_64 kit.",
+        "Open an x64 Native Tools Command Prompt for VS 2022.",
+        "From thirdparty\\tbb, configure a shared Release TBB build with TBB_BUILD_SHARED=ON, TBB_BUILD_STATIC=OFF, TBB_BUILD_TBBMALLOC=OFF, TBB_BUILD_TBBMALLOC_PROXY=OFF, and TBB_BUILD_TESTS=OFF; then build it with --config Release.",
+        "From the repository root, run qmake -spec win32-msvc, set CL=/MP, and run nmake -f Makefile.Release.",
+        "The upstream README places the resulting executable at release\\autoremesher.exe."
+      ],
+      "commands": [
+        "cd thirdparty\\tbb",
+        "cmake -B build2 -DTBB_BUILD_SHARED=ON -DTBB_BUILD_STATIC=OFF -DTBB_BUILD_TBBMALLOC=OFF -DTBB_BUILD_TBBMALLOC_PROXY=OFF -DTBB_BUILD_TESTS=OFF",
+        "cmake --build build2 --config Release",
+        "cd ..\\..",
+        "qmake -spec win32-msvc",
+        "set CL=/MP",
+        "nmake -f Makefile.Release"
+      ],
+      "output": "release\\autoremesher.exe"
+    }
+  },
+  "files": [
+    {
+      "path": "autoremesher.exe",
+      "sha256": "103BD621BFE828D4F1FBC62ACE095483EEB184E29E647E739894C3B9CC93E877",
+      "size_bytes": 1751552
+    },
+    {
+      "path": "d3dcompiler_47.dll",
+      "sha256": "A05F99734F7C4822FEFC12B367AF21FD0976ED6608752FB1E1E80B6ECE7ECBBB",
+      "size_bytes": 4741488
+    },
+    {
+      "path": "imageformats/qgif.dll",
+      "sha256": "36174DD4C5F37C5F065C7A26E0AC65C4C3A41FDC0416882AF856A23A5D03BB9D",
+      "size_bytes": 39408
+    },
+    {
+      "path": "imageformats/qicns.dll",
+      "sha256": "F4A229A082D16F80016F366156A2B951550F1E9DF6D4177323BBEDD92A429909",
+      "size_bytes": 45040
+    },
+    {
+      "path": "imageformats/qico.dll",
+      "sha256": "1982A635DB9652304131C9C6FF9A693E70241600D2EF22B354962AA37997DE0B",
+      "size_bytes": 38384
+    },
+    {
+      "path": "imageformats/qjpeg.dll",
+      "sha256": "FB4E980CB5FAFA8A4CD4239329AED93F7C32ED939C94B61FB2DF657F3C6AD158",
+      "size_bytes": 421360
+    },
+    {
+      "path": "imageformats/qsvg.dll",
+      "sha256": "B3498F0A10AC4CB42CF7213DB4944A34594FF36C78C50A0F249C9085D1B1FF39",
+      "size_bytes": 32240
+    },
+    {
+      "path": "imageformats/qtga.dll",
+      "sha256": "5B641DEC81AEC1CF7AC0CCE9FC067BB642FBD32DA138A36E3BDAC3BB5B36C37A",
+      "size_bytes": 31728
+    },
+    {
+      "path": "imageformats/qtiff.dll",
+      "sha256": "825174429CED6B3DAB18115DBC6C9DA07BF5248C86EC1BD5C0DCAECA93B4C22D",
+      "size_bytes": 390128
+    },
+    {
+      "path": "imageformats/qwbmp.dll",
+      "sha256": "0F05969FB926A62A338782B32446EA3E28E4BFBFFC0DBD25ED303FAB3404ABAC",
+      "size_bytes": 30192
+    },
+    {
+      "path": "imageformats/qwebp.dll",
+      "sha256": "6E37ACD0D357871F92B7FDE7206C904C734CAA02F94544DF646957DF8C4987AF",
+      "size_bytes": 510448
+    },
+    {
+      "path": "libEGL.dll",
+      "sha256": "32092DE077FD57B6EF355705EC46C6D21F6D72FBE3D3A5DD628F2A29185A96FA",
+      "size_bytes": 25072
+    },
+    {
+      "path": "libGLESv2.dll",
+      "sha256": "50FAD5605B3D57627848B3B84A744DFB6A045609B8236B04124F2234676758D8",
+      "size_bytes": 3385328
+    },
+    {
+      "path": "msvcp140.dll",
+      "sha256": "0F885B509A685D2BBFA652FED26B5FB31D88FBDAB0A978C641D1C7B8AA460AA9",
+      "size_bytes": 557728
+    },
+    {
+      "path": "msvcp140_1.dll",
+      "sha256": "BFAD5AEF4C63A669E3C140655CDFDF395B6C979B400A447BD5DCB65ED8826C3D",
+      "size_bytes": 35952
+    },
+    {
+      "path": "opengl32sw.dll",
+      "sha256": "963641A718F9CAE2705D5299EAE9B7444E84E72AB3BEF96A691510DD05FA1DA4",
+      "size_bytes": 20923392
+    },
+    {
+      "path": "platforms/qoffscreen.dll",
+      "sha256": "54097626FAAE718A4BC8E436C85B4DED8F8FB7051B2B9563A29AEE4ED5C32B7B",
+      "size_bytes": 754672
+    },
+    {
+      "path": "platforms/qwindows.dll",
+      "sha256": "3333BA244C97264E3BD19DB5953EFA80A6E47AACED9D337AC3287EC718162B85",
+      "size_bytes": 1477104
+    },
+    {
+      "path": "Qt5Core.dll",
+      "sha256": "8D2FF4CE9096DDCCC4F4CD62C2E41FC854CFD1B0D6E8D296645A7F5FD4AE565A",
+      "size_bytes": 6023664
+    },
+    {
+      "path": "Qt5Gui.dll",
+      "sha256": "5E7D2D41B8B92A880E83B8CC0CA173F5DA61218604186196787EE1600956BE1E",
+      "size_bytes": 7008240
+    },
+    {
+      "path": "Qt5Svg.dll",
+      "sha256": "7348CFC6444438B8845FB3F59381227325D40CA2187D463E82FC7B8E93E38DB5",
+      "size_bytes": 330736
+    },
+    {
+      "path": "Qt5Widgets.dll",
+      "sha256": "3788C669D4B645E5A576DE9FC77FCA776BF516D43C89143DC2CA28291BA14358",
+      "size_bytes": 5498352
+    },
+    {
+      "path": "Qt5WinExtras.dll",
+      "sha256": "9987B4BFF62EF5C0C75DFCDBE50B1D02D0AE38A8123A816FBE4326EA8538069A",
+      "size_bytes": 237040
+    },
+    {
+      "path": "styles/qwindowsvistastyle.dll",
+      "sha256": "D9B21182952682FE7BA63AF1DF24E23ACE592C35B3F31ECEEF9F0EABEB5881B9",
+      "size_bytes": 144368
+    },
+    {
+      "path": "tbb.dll",
+      "sha256": "A60BD008D4AEB612071A34BA0E6558B47103F5BDC68A84D9AB7E0984D9E6A6AA",
+      "size_bytes": 197120
+    },
+    {
+      "path": "vcruntime140.dll",
+      "sha256": "D5E4D9A3E835FA679450145D6A7D94E36573A509317111904D9B3712C30D9066",
+      "size_bytes": 124544
+    },
+    {
+      "path": "vcruntime140_1.dll",
+      "sha256": "1F2D41C4AA5DB0BC33EBF7B66D72943A817D7CE6CBE880502A9403823633093F",
+      "size_bytes": 49792
+    }
+  ]
+}
