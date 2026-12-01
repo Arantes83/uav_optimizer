@@ -5,6 +5,7 @@ import time
 import uuid
 
 import bpy
+from bpy.app.handlers import persistent
 from bpy.types import Operator
 
 from . import adaptive_retopology, mesh_quality, retopo_adapters
@@ -12,6 +13,78 @@ from .op_autoremesher import autoremesher_is_active, cancel_active_autoremesher
 
 
 _ADAPTIVE_JOB_ACTIVE = False
+_ACTIVE_ADAPTIVE_OPERATOR = None
+
+
+def _is_adaptive_load_handler(handler):
+    return (
+        getattr(handler, "__module__", None) == __name__
+        and getattr(handler, "__name__", None) == "_reset_interrupted_adaptive_job"
+    )
+
+
+@persistent
+def _reset_interrupted_adaptive_job(_unused=None):
+    """Release stale modal state when Blender loads a different project."""
+    global _ADAPTIVE_JOB_ACTIVE, _ACTIVE_ADAPTIVE_OPERATOR
+
+    message = "Adaptive retopology was interrupted when this project was loaded. Run it again."
+    operator = _ACTIVE_ADAPTIVE_OPERATOR
+    job = getattr(operator, "_job", None) if operator is not None else None
+    if job is not None:
+        job["interrupted_by_file_load"] = True
+        if job.get("auto_waiting"):
+            try:
+                cancel_active_autoremesher(bpy.context, message)
+            except Exception:
+                pass
+        window_manager = job.get("window_manager")
+        timer = job.get("timer")
+        if timer is not None and window_manager is not None:
+            try:
+                window_manager.event_timer_remove(timer)
+            except (AttributeError, ReferenceError, RuntimeError):
+                pass
+            job["timer"] = None
+        if window_manager is not None:
+            try:
+                window_manager.progress_end()
+            except (AttributeError, ReferenceError, RuntimeError):
+                pass
+        try:
+            operator._set_status(bpy.context, None)
+        except (AttributeError, ReferenceError, RuntimeError):
+            pass
+
+    # Blender runs add-on registration with restricted data access. In that
+    # context bpy.data exists, but it may not expose the scene collection yet.
+    scenes = getattr(getattr(bpy, "data", None), "scenes", ())
+    for scene in tuple(scenes):
+        props = getattr(scene, "uav_retopo_props", None)
+        if props is not None and props.last_state == 'RUNNING':
+            props.last_state = 'CANCELLED'
+            props.last_summary = message
+            props.last_report_json = ""
+
+    _ACTIVE_ADAPTIVE_OPERATOR = None
+    _ADAPTIVE_JOB_ACTIVE = False
+
+
+def register_handlers():
+    handlers = bpy.app.handlers.load_post
+    for handler in tuple(handlers):
+        if _is_adaptive_load_handler(handler):
+            handlers.remove(handler)
+    handlers.append(_reset_interrupted_adaptive_job)
+    _reset_interrupted_adaptive_job()
+
+
+def unregister_handlers():
+    handlers = bpy.app.handlers.load_post
+    for handler in tuple(handlers):
+        if _is_adaptive_load_handler(handler):
+            handlers.remove(handler)
+    _reset_interrupted_adaptive_job()
 
 
 class UAV_OT_adaptive_retopology(Operator):
@@ -351,8 +424,10 @@ class UAV_OT_adaptive_retopology(Operator):
     def _finish(self, context, requested_state):
         job = getattr(self, "_job", None)
         if not job:
-            global _ADAPTIVE_JOB_ACTIVE
+            global _ADAPTIVE_JOB_ACTIVE, _ACTIVE_ADAPTIVE_OPERATOR
             _ADAPTIVE_JOB_ACTIVE = False
+            if _ACTIVE_ADAPTIVE_OPERATOR is self:
+                _ACTIVE_ADAPTIVE_OPERATOR = None
             return {'CANCELLED'}
         if job.get("auto_waiting"):
             auto_state = context.scene.uav_autoremesher_props.last_run_state
@@ -452,6 +527,8 @@ class UAV_OT_adaptive_retopology(Operator):
                 pass
         self._job = None
         _ADAPTIVE_JOB_ACTIVE = False
+        if _ACTIVE_ADAPTIVE_OPERATOR is self:
+            _ACTIVE_ADAPTIVE_OPERATOR = None
         return {'CANCELLED'} if state == 'CANCELLED' else {'FINISHED'}
 
     def _advance(self, context):
@@ -483,7 +560,7 @@ class UAV_OT_adaptive_retopology(Operator):
         return {'RUNNING_MODAL'}
 
     def invoke(self, context, _event):
-        global _ADAPTIVE_JOB_ACTIVE
+        global _ADAPTIVE_JOB_ACTIVE, _ACTIVE_ADAPTIVE_OPERATOR
         if context.window is None or bpy.app.background:
             self.report({'ERROR'}, "Adaptive retopology needs an interactive Blender window.")
             return {'CANCELLED'}
@@ -491,12 +568,15 @@ class UAV_OT_adaptive_retopology(Operator):
             initial_view_state = adaptive_retopology.capture_view_state(context)
             self._job = self._initialize(context)
             _ADAPTIVE_JOB_ACTIVE = True
+            _ACTIVE_ADAPTIVE_OPERATOR = self
             self._job["timer"] = context.window_manager.event_timer_add(0.1, window=context.window)
             context.window_manager.modal_handler_add(self)
             context.window_manager.progress_begin(0, len(self._job["attempts"]))
             self._set_status(context, "Adaptive retopology: ready… Press Esc to cancel between stages.")
         except Exception as exc:
             _ADAPTIVE_JOB_ACTIVE = False
+            if _ACTIVE_ADAPTIVE_OPERATOR is self:
+                _ACTIVE_ADAPTIVE_OPERATOR = None
             job = getattr(self, "_job", None)
             if job:
                 if job.get("timer") is not None:
@@ -535,6 +615,10 @@ class UAV_OT_adaptive_retopology(Operator):
         return {'CANCELLED'}
 
     def modal(self, context, event):
+        job = getattr(self, "_job", None)
+        if job and job.get("interrupted_by_file_load"):
+            self._job = None
+            return {'CANCELLED'}
         if event.type in {'ESC', 'RIGHTMOUSE'} and event.value == 'PRESS':
             if self._job.get("auto_waiting"):
                 cancel_active_autoremesher(context, "AutoRemesher was cancelled by the adaptive controller.")
@@ -543,7 +627,81 @@ class UAV_OT_adaptive_retopology(Operator):
             return self._finish(context, 'CANCELLED')
         if event.type != 'TIMER':
             return {'PASS_THROUGH'}
-        return self._advance(context)
+        try:
+            return self._advance(context)
+        except Exception as exc:
+            message = f"Adaptive retopology stopped after an internal error: {exc}"
+            job = getattr(self, "_job", None)
+            if job is not None:
+                job["stop_reason"] = message
+                try:
+                    return self._finish(context, 'FAILED')
+                except Exception as finish_exc:
+                    message += f" Cleanup also failed: {finish_exc}"
+                    self._emergency_release(context, message)
+            else:
+                self._emergency_release(context, message)
+            self.report({'ERROR'}, message)
+            return {'CANCELLED'}
+
+    def _emergency_release(self, context, message):
+        global _ADAPTIVE_JOB_ACTIVE, _ACTIVE_ADAPTIVE_OPERATOR
+        job = getattr(self, "_job", None)
+        if job is not None:
+            if job.get("auto_waiting"):
+                try:
+                    cancel_active_autoremesher(context, message)
+                except Exception:
+                    pass
+            try:
+                self._restore_bake_reference(context, job)
+            except Exception:
+                pass
+            try:
+                adaptive_retopology.remove_object(job.get("trial_input"))
+            except Exception:
+                pass
+            try:
+                if job.get("candidates"):
+                    adaptive_retopology.retain_best_candidates(
+                        job["candidates"], job.get("best_candidate")
+                    )
+            except Exception:
+                pass
+            try:
+                adaptive_retopology.restore_view_state(context, job.get("source_state", {}))
+            except Exception:
+                pass
+            props = job.get("props")
+            if props is not None:
+                try:
+                    props.last_state = 'PARTIAL' if job.get("best_candidate") else 'FAILED'
+                    props.last_summary = message
+                    props.last_report_json = ""
+                    props.last_best_object = job.get("best_candidate")
+                    props.last_candidate_collection = job.get("candidate_collection")
+                except (ReferenceError, RuntimeError, TypeError):
+                    pass
+            window_manager = job.get("window_manager")
+            timer = job.get("timer")
+            if timer is not None and window_manager is not None:
+                try:
+                    window_manager.event_timer_remove(timer)
+                except (AttributeError, ReferenceError, RuntimeError):
+                    pass
+            if window_manager is not None:
+                try:
+                    window_manager.progress_end()
+                except (AttributeError, ReferenceError, RuntimeError):
+                    pass
+        try:
+            self._set_status(context, None)
+        except Exception:
+            pass
+        self._job = None
+        _ADAPTIVE_JOB_ACTIVE = False
+        if _ACTIVE_ADAPTIVE_OPERATOR is self:
+            _ACTIVE_ADAPTIVE_OPERATOR = None
 
     def cancel(self, context):
         if getattr(self, "_job", None):
