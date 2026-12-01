@@ -247,6 +247,7 @@ uav_optimizer/
 - README entry page: [README.md](README.md)
 - Header image: [Documentation/Images/MeshForgeUAV.png](Documentation/Images/MeshForgeUAV.png)
 - Mesh diagnosis and safe repair: [Documentation/MESH_DIAGNOSTICS.md](Documentation/MESH_DIAGNOSTICS.md)
+- Adaptive Seams: [Documentation/ADAPTIVE_SEAMS.md](Documentation/ADAPTIVE_SEAMS.md)
 - AutoRemesher: [Documentation/AUTOREMESHER.md](Documentation/AUTOREMESHER.md)
 
 ## Development

@@ -22,17 +22,19 @@ UV_PACK_ENGINE_ITEMS = (
 
 def _apply_adaptive_seam_preset(self, _context):
     values = {
-        "TERRAIN": (70.0, 0.25, 12, 0.15, 0.8, 1.1),
-        "ARCHITECTURE": (35.0, 0.3, 12, 0.25, 0.45, 3.2),
-        "ORGANIC": (105.0, 0.9, 8, 0.2, 0.7, 1.4),
-        "HARD_SURFACE": (28.0, 0.55, 14, 0.2, 0.4, 3.6),
-        "BALANCED": (60.0, 0.5, 8, 0.25, 0.55, 2.0),
+        "TERRAIN": (70.0, 0.25, 0.3, 0.55, 12, 0.15, 0.8, 1.1),
+        "ARCHITECTURE": (35.0, 0.3, 0.25, 0.2, 12, 0.25, 0.45, 3.2),
+        "ORGANIC": (105.0, 0.9, 0.45, 0.3, 8, 0.2, 0.7, 1.4),
+        "HARD_SURFACE": (28.0, 0.55, 0.2, 0.35, 14, 0.2, 0.4, 3.6),
+        "BALANCED": (60.0, 0.5, 0.35, 0.25, 8, 0.25, 0.55, 2.0),
     }.get(self.adaptive_seam_preset)
     if values is None:
         return
     (
         self.adaptive_feature_angle,
         self.adaptive_curvature_sensitivity,
+        self.adaptive_concavity_sensitivity,
+        self.adaptive_narrowness_sensitivity,
         self.adaptive_island_count_preference,
         self.adaptive_minimum_island_area,
         self.adaptive_seam_length_weight,
@@ -503,6 +505,16 @@ class UAVOptimizerProperties(PropertyGroup):
         name="Curvature Sensitivity",
         description="Weight of the edge-normal-change per edge-length proxy in feature scoring",
         default=0.5, min=0.0, max=1.0, precision=2,
+    )
+    adaptive_concavity_sensitivity: FloatProperty(
+        name="Concavity Sensitivity",
+        description="Prefer seam candidates along concave turns, based on consistent face winding",
+        default=0.35, min=0.0, max=1.0, precision=2,
+    )
+    adaptive_narrowness_sensitivity: FloatProperty(
+        name="Narrowness Sensitivity",
+        description="Prefer seam candidates at edges that are short relative to their adjacent face scale",
+        default=0.25, min=0.0, max=1.0, precision=2,
     )
     adaptive_island_count_preference: IntProperty(
         name="Island Count Preference",

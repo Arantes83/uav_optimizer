@@ -99,6 +99,7 @@ if "bpy" in locals():
 from . import uv_utils
 from . import addon_images
 from . import mesh_diagnostics
+from . import op_adaptive_seams as adaptive_seam_operators
 
 from .properties import (
     UAVOptimizerProperties, UAVQuadWildProperties,
@@ -135,6 +136,9 @@ from .op_adaptive_seams import (
     UAV_OT_generate_adaptive_seams,
     UAV_OT_generate_adaptive_seams_and_unwrap,
     UAV_OT_preview_adaptive_seams,
+    UAV_OT_clear_adaptive_seam_preview,
+    UAV_OT_restore_adaptive_seams,
+    UAV_OT_remove_generated_adaptive_seams,
     UAV_OT_export_adaptive_seam_metrics,
 )
 
@@ -175,6 +179,9 @@ classes = (
     UAV_OT_preview_adaptive_seams,
     UAV_OT_generate_adaptive_seams,
     UAV_OT_generate_adaptive_seams_and_unwrap,
+    UAV_OT_clear_adaptive_seam_preview,
+    UAV_OT_restore_adaptive_seams,
+    UAV_OT_remove_generated_adaptive_seams,
     UAV_OT_export_adaptive_seam_metrics,
     UAV_OT_uv_unwrap,
     UAV_OT_uv_equalize_texel,
@@ -264,9 +271,11 @@ def register():
     for name, prop_type in SCENE_PROPS:
         _safe_register_scene_prop(name, prop_type)
     mesh_diagnostics.register_handlers()
+    adaptive_seam_operators.register_handlers()
 
 
 def unregister():
+    adaptive_seam_operators.unregister_handlers()
     mesh_diagnostics.unregister_handlers()
     for name, _prop_type in reversed(SCENE_PROPS):
         _safe_unregister_scene_prop(name)

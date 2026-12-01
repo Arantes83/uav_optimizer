@@ -1,6 +1,7 @@
 """MeshForge adaptive UV seam operators and Blender mesh bridge."""
 
 import csv
+import hashlib
 import json
 import math
 import os
@@ -11,8 +12,206 @@ import bpy
 import numpy as np
 from bpy.props import EnumProperty, FloatProperty, StringProperty
 from bpy.types import Operator
+from bpy.app.handlers import persistent
 
 from . import adaptive_seams_core
+
+
+_GENERATED_SEAMS_ATTRIBUTE = "_meshforge_adaptive_seam_generated"
+_PREVIOUS_SEAMS_ATTRIBUTE = "_meshforge_adaptive_seam_previous"
+_SEAMS_SIGNATURE_KEY = "_meshforge_adaptive_seam_topology"
+_PREVIEW_RUNTIME_KEY = "meshforge_uav_adaptive_seams_preview"
+
+
+def clear_adaptive_seam_preview():
+    state = bpy.app.driver_namespace.pop(_PREVIEW_RUNTIME_KEY, None)
+    if state is None:
+        return
+    handler = state.get("draw_handler")
+    if handler is not None:
+        try:
+            bpy.types.SpaceView3D.draw_handler_remove(handler, "WINDOW")
+        except (ReferenceError, RuntimeError, ValueError):
+            pass
+    area = state.get("area")
+    if area is not None:
+        try:
+            area.header_text_set(None)
+            area.tag_redraw()
+        except ReferenceError:
+            pass
+
+
+@persistent
+def _meshforge_adaptive_seams_load_pre(_unused):
+    clear_adaptive_seam_preview()
+
+
+def _remove_adaptive_handler_by_name(handler_list, function_name):
+    for handler in tuple(handler_list):
+        if getattr(handler, "__name__", None) == function_name:
+            handler_list.remove(handler)
+
+
+def register_handlers():
+    clear_adaptive_seam_preview()
+    handlers = bpy.app.handlers.load_pre
+    _remove_adaptive_handler_by_name(handlers, "_meshforge_adaptive_seams_load_pre")
+    handlers.append(_meshforge_adaptive_seams_load_pre)
+
+
+def unregister_handlers():
+    clear_adaptive_seam_preview()
+    _remove_adaptive_handler_by_name(
+        bpy.app.handlers.load_pre,
+        "_meshforge_adaptive_seams_load_pre",
+    )
+
+
+def _topology_signature(mesh):
+    edge_vertices = np.empty(len(mesh.edges) * 2, dtype=np.int32)
+    if edge_vertices.size:
+        mesh.edges.foreach_get("vertices", edge_vertices)
+    digest = hashlib.blake2b(digest_size=16)
+    digest.update(np.asarray((len(mesh.vertices), len(mesh.edges)), dtype=np.int64).tobytes())
+    digest.update(edge_vertices.tobytes())
+    return digest.hexdigest()
+
+
+def _read_edge_boolean_attribute(mesh, name):
+    attribute = mesh.attributes.get(name)
+    if attribute is None:
+        return None
+    if attribute.domain != "EDGE" or attribute.data_type != "BOOLEAN":
+        raise RuntimeError(f"Managed seam attribute '{name}' has an unexpected type")
+    values = np.empty(len(mesh.edges), dtype=np.bool_)
+    if values.size:
+        attribute.data.foreach_get("value", values)
+    return values
+
+
+def _managed_seam_attributes(mesh, strict=False):
+    signature = mesh.get(_SEAMS_SIGNATURE_KEY)
+    generated_attribute = mesh.attributes.get(_GENERATED_SEAMS_ATTRIBUTE)
+    previous_attribute = mesh.attributes.get(_PREVIOUS_SEAMS_ATTRIBUTE)
+    has_managed_state = (
+        signature is not None
+        or generated_attribute is not None
+        or previous_attribute is not None
+    )
+    if not has_managed_state:
+        return np.zeros(len(mesh.edges), dtype=np.bool_), None, True
+    is_current = signature == _topology_signature(mesh)
+    if has_managed_state and not is_current:
+        if strict:
+            raise RuntimeError(
+                "Mesh topology changed after adaptive seams were applied. "
+                "Recalculate seams before restoring or removing generated seams."
+            )
+        return np.zeros(len(mesh.edges), dtype=np.bool_), None, False
+
+    generated = _read_edge_boolean_attribute(mesh, _GENERATED_SEAMS_ATTRIBUTE)
+    previous = _read_edge_boolean_attribute(mesh, _PREVIOUS_SEAMS_ATTRIBUTE)
+    if generated is not None and len(generated) != len(mesh.edges):
+        if strict:
+            raise RuntimeError("Generated seam data no longer matches the mesh topology")
+        return np.zeros(len(mesh.edges), dtype=np.bool_), None, False
+    if previous is not None and len(previous) != len(mesh.edges):
+        if strict:
+            raise RuntimeError("Previous seam data no longer matches the mesh topology")
+        return np.zeros(len(mesh.edges), dtype=np.bool_), None, False
+    return (
+        generated if generated is not None else np.zeros(len(mesh.edges), dtype=np.bool_),
+        previous,
+        True,
+    )
+
+
+def _write_edge_boolean_attribute(mesh, name, values):
+    attribute = mesh.attributes.get(name)
+    if attribute is None:
+        attribute = mesh.attributes.new(name=name, type="BOOLEAN", domain="EDGE")
+    if attribute.domain != "EDGE" or attribute.data_type != "BOOLEAN":
+        raise RuntimeError(f"Managed seam attribute '{name}' has an unexpected type")
+    values = np.asarray(values, dtype=np.bool_)
+    if len(values) != len(mesh.edges):
+        raise RuntimeError(f"Managed seam data '{name}' does not match the mesh edge count")
+    if values.size:
+        attribute.data.foreach_set("value", values)
+
+
+def _remove_managed_seam_attributes(mesh):
+    for name in (_GENERATED_SEAMS_ATTRIBUTE, _PREVIOUS_SEAMS_ATTRIBUTE):
+        attribute = mesh.attributes.get(name)
+        if attribute is not None:
+            mesh.attributes.remove(attribute)
+    if _SEAMS_SIGNATURE_KEY in mesh:
+        del mesh[_SEAMS_SIGNATURE_KEY]
+
+
+def _discard_stale_managed_seam_state(mesh):
+    signature = mesh.get(_SEAMS_SIGNATURE_KEY)
+    has_attributes = any(
+        mesh.attributes.get(name) is not None
+        for name in (_GENERATED_SEAMS_ATTRIBUTE, _PREVIOUS_SEAMS_ATTRIBUTE)
+    )
+    if (signature is not None or has_attributes) and signature != _topology_signature(mesh):
+        # Keep the seam flags as they are, but stop claiming edge ownership
+        # after topology indices have changed.
+        _remove_managed_seam_attributes(mesh)
+        return True
+    return False
+
+
+def _apply_managed_seams(mesh, requested_seams, previous_seams=None):
+    actual_seams = _read_mesh_array(mesh.edges, "use_seam", np.bool_)
+    generated, _previous, _is_current = _managed_seam_attributes(mesh, strict=True)
+    baseline_seams = (
+        actual_seams
+        if previous_seams is None
+        else np.asarray(previous_seams, dtype=np.bool_)
+    )
+    if len(baseline_seams) != len(mesh.edges):
+        raise RuntimeError("Previous seam state no longer matches the mesh edge count")
+    manual_seams = baseline_seams & ~generated
+    requested_seams = np.asarray(requested_seams, dtype=np.bool_)
+    if len(requested_seams) != len(mesh.edges):
+        raise RuntimeError("Adaptive seam output does not match the mesh edge count")
+    final_seams = manual_seams | requested_seams
+    if np.array_equal(final_seams, baseline_seams):
+        if not np.array_equal(final_seams, actual_seams):
+            _write_seams(mesh, final_seams)
+        return 0
+
+    new_generated = final_seams & ~manual_seams
+    try:
+        _write_edge_boolean_attribute(mesh, _GENERATED_SEAMS_ATTRIBUTE, new_generated)
+        _write_edge_boolean_attribute(mesh, _PREVIOUS_SEAMS_ATTRIBUTE, baseline_seams)
+        mesh[_SEAMS_SIGNATURE_KEY] = _topology_signature(mesh)
+        _write_seams(mesh, final_seams)
+    except Exception:
+        _remove_managed_seam_attributes(mesh)
+        _write_seams(mesh, baseline_seams)
+        raise
+    return int(np.count_nonzero(new_generated))
+
+
+def _restore_previous_seams(mesh):
+    _generated, previous, _is_current = _managed_seam_attributes(mesh, strict=True)
+    if previous is None:
+        raise RuntimeError("No previous seam state is available to restore")
+    _write_seams(mesh, previous)
+    _remove_managed_seam_attributes(mesh)
+
+
+def _remove_generated_seams(mesh):
+    generated, _previous, _is_current = _managed_seam_attributes(mesh, strict=True)
+    if not np.any(generated):
+        raise RuntimeError("No MeshForge-generated seams are available to remove")
+    current = _read_mesh_array(mesh.edges, "use_seam", np.bool_)
+    current[generated] = False
+    _write_seams(mesh, current)
+    _remove_managed_seam_attributes(mesh)
 
 
 def _read_mesh_array(collection, attribute, dtype, width=1):
@@ -39,6 +238,7 @@ def _build_mesh_graph(mesh, matrix_world=None, deadline=None):
         face_centers = np.empty((0, 3), dtype=np.float64)
 
     loop_edge_indices = _read_mesh_array(mesh.loops, "edge_index", np.int32)
+    loop_vertex_indices = _read_mesh_array(mesh.loops, "vertex_index", np.int32)
     face_loop_counts = _read_mesh_array(mesh.polygons, "loop_total", np.int32)
     if int(np.sum(face_loop_counts, dtype=np.int64)) != loop_count:
         raise RuntimeError("Mesh polygon loops are inconsistent; update the mesh and retry")
@@ -57,6 +257,8 @@ def _build_mesh_graph(mesh, matrix_world=None, deadline=None):
         edge_indices = grouped_edge_indices[manifold_groups].astype(np.int32, copy=False)
         face_a = sorted_face_indices[starts[manifold_groups]].astype(np.int32, copy=False)
         face_b = sorted_face_indices[starts[manifold_groups] + 1].astype(np.int32, copy=False)
+        face_a_loop_indices = order[starts[manifold_groups]]
+        face_a_edge_vertices = loop_vertex_indices[face_a_loop_indices]
         boundary_edge_count = int(np.count_nonzero(boundary_groups))
         nonmanifold_edge_count = int(np.count_nonzero(nonmanifold_groups))
         attached_edge_count = int(len(grouped_edge_indices))
@@ -64,6 +266,7 @@ def _build_mesh_graph(mesh, matrix_world=None, deadline=None):
         edge_indices = np.empty(0, dtype=np.int32)
         face_a = np.empty(0, dtype=np.int32)
         face_b = np.empty(0, dtype=np.int32)
+        face_a_edge_vertices = np.empty(0, dtype=np.int32)
         boundary_edge_count = 0
         nonmanifold_edge_count = 0
         attached_edge_count = 0
@@ -95,11 +298,42 @@ def _build_mesh_graph(mesh, matrix_world=None, deadline=None):
     if len(edge_indices):
         normal_dot = np.einsum("ij,ij->i", face_normals[face_a], face_normals[face_b])
         dihedral_angles = np.arccos(np.clip(normal_dot, -1.0, 1.0))
+        edge_vertex_pairs = edge_vertices[edge_indices]
+        edge_orientation = np.where(
+            face_a_edge_vertices == edge_vertex_pairs[:, 0],
+            1.0,
+            -1.0,
+        )
+        oriented_edge_vectors = (
+            vertex_coordinates[edge_vertex_pairs[:, 1]]
+            - vertex_coordinates[edge_vertex_pairs[:, 0]]
+        ) * edge_orientation[:, None]
+        oriented_edge_vectors /= np.maximum(
+            np.linalg.norm(oriented_edge_vectors, axis=1)[:, None],
+            1.0e-12,
+        )
+        normal_cross = np.cross(face_normals[face_a], face_normals[face_b])
+        signed_dihedral_angles = np.arctan2(
+            np.einsum("ij,ij->i", oriented_edge_vectors, normal_cross),
+            normal_dot,
+        )
+        adjacent_face_scale = 0.5 * (
+            np.sqrt(np.maximum(face_areas[face_a], 0.0))
+            + np.sqrt(np.maximum(face_areas[face_b], 0.0))
+        )
+        edge_scale_ratio = edge_lengths / np.maximum(adjacent_face_scale, 1.0e-12)
+        narrowness = np.clip((0.8 - edge_scale_ratio) / 0.8, 0.0, 1.0)
     else:
         dihedral_angles = np.empty(0, dtype=np.float64)
+        signed_dihedral_angles = np.empty(0, dtype=np.float64)
+        narrowness = np.empty(0, dtype=np.float64)
 
     all_existing_seams = _read_mesh_array(mesh.edges, "use_seam", np.bool_)
-    existing_seams = all_existing_seams[edge_indices] if len(edge_indices) else np.empty(0, dtype=np.bool_)
+    generated_seams, _previous_seams, managed_state_current = _managed_seam_attributes(mesh)
+    if not managed_state_current:
+        generated_seams = np.zeros(edge_count, dtype=np.bool_)
+    user_seams = all_existing_seams & ~generated_seams
+    existing_seams = user_seams[edge_indices] if len(edge_indices) else np.empty(0, dtype=np.bool_)
     loose_edge_count = max(0, edge_count - attached_edge_count)
     world_bounds = (
         (np.min(vertex_coordinates, axis=0), np.max(vertex_coordinates, axis=0))
@@ -119,11 +353,13 @@ def _build_mesh_graph(mesh, matrix_world=None, deadline=None):
         "edge_lengths": edge_lengths,
         "all_edge_lengths": all_edge_lengths,
         "dihedral_angles": dihedral_angles,
+        "signed_dihedral_angles": signed_dihedral_angles,
+        "narrowness": narrowness,
         "face_areas": face_areas,
         "face_centers": face_centers,
         "world_bounds": world_bounds,
         "existing_seams": existing_seams,
-        "all_existing_seams": all_existing_seams,
+        "all_existing_seams": user_seams,
         "boundary_edge_count": boundary_edge_count,
         "nonmanifold_edge_count": nonmanifold_edge_count,
         "loose_edge_count": loose_edge_count,
@@ -169,6 +405,8 @@ def _segment_mesh(graph, props, target_islands=None, deadline=None, fixed_seams=
         face_b=graph["face_b"],
         edge_lengths=graph["edge_lengths"],
         dihedral_angles=graph["dihedral_angles"],
+        signed_dihedral_angles=graph["signed_dihedral_angles"],
+        narrowness=graph["narrowness"],
         face_areas=graph["face_areas"],
         face_centers=graph["face_centers"],
         existing_seams=graph["existing_seams"],
@@ -176,6 +414,8 @@ def _segment_mesh(graph, props, target_islands=None, deadline=None, fixed_seams=
         target_islands=target,
         feature_angle=props.adaptive_feature_angle,
         curvature_sensitivity=props.adaptive_curvature_sensitivity,
+        concavity_sensitivity=props.adaptive_concavity_sensitivity,
+        narrowness_sensitivity=props.adaptive_narrowness_sensitivity,
         minimum_island_area=minimum_area,
         seam_length_weight=props.adaptive_seam_length_weight,
         feature_preservation_weight=props.adaptive_feature_preservation_weight,
@@ -184,8 +424,9 @@ def _segment_mesh(graph, props, target_islands=None, deadline=None, fixed_seams=
     )
 
     seam_flags = np.zeros(graph["edge_count"], dtype=np.bool_)
-    if props.adaptive_preserve_existing_seams:
-        seam_flags[:] = graph["all_existing_seams"]
+    # Existing manual cuts remain in the output even when the user asks the
+    # segmentation to ignore them as chart barriers.
+    seam_flags[:] = graph["all_existing_seams"]
     seam_indices = segmentation["seam_edge_indices"]
     if len(seam_indices):
         seam_flags[seam_indices] = True
@@ -201,6 +442,8 @@ def _segment_mesh(graph, props, target_islands=None, deadline=None, fixed_seams=
         island_areas = np.empty(0, dtype=np.float64)
 
     seam_count = int(np.count_nonzero(seam_flags))
+    manual_seam_count = int(np.count_nonzero(graph["all_existing_seams"]))
+    generated_seam_count = int(np.count_nonzero(seam_flags & ~graph["all_existing_seams"]))
     seam_length = float(np.sum(graph["all_edge_lengths"][seam_flags]))
     total_area = float(np.sum(face_areas))
     total_edge_length = float(np.sum(graph["all_edge_lengths"]))
@@ -212,6 +455,8 @@ def _segment_mesh(graph, props, target_islands=None, deadline=None, fixed_seams=
         "nonmanifold_edges": graph["nonmanifold_edge_count"],
         "loose_edges": graph["loose_edge_count"],
         "seam_count": seam_count,
+        "manual_seam_count": manual_seam_count,
+        "generated_seam_count": generated_seam_count,
         "seam_length": seam_length,
         "normalized_seam_length": seam_length / max(math.sqrt(total_area), 1e-12),
         "seam_length_over_total_edge_length": seam_length / max(total_edge_length, 1e-12),
@@ -225,6 +470,8 @@ def _segment_mesh(graph, props, target_islands=None, deadline=None, fixed_seams=
         "island_area_max": float(np.max(island_areas)) if len(island_areas) else 0.0,
         "mean_feature_saliency": segmentation["mean_feature_saliency"],
         "mean_cut_feature_saliency": segmentation["mean_cut_feature_saliency"],
+        "mean_concavity_saliency": segmentation["mean_concavity_saliency"],
+        "mean_narrowness_saliency": segmentation["mean_narrowness_saliency"],
         "hybrid_grid_boundaries": int(np.count_nonzero(fixed_seams)),
         "grid_boundary_offsets": None,
         "mesh_analysis_seconds": graph["analysis_seconds"],
@@ -268,7 +515,7 @@ def _restore_mesh_data(obj, source, working, copied):
 def _apply_seam_result(obj, result):
     source, working, copied = _acquire_writable_mesh(obj)
     try:
-        _write_seams(working, result["seam_flags"])
+        _apply_managed_seams(working, result["seam_flags"])
     except Exception:
         _restore_mesh_data(obj, source, working, copied)
         raise
@@ -455,9 +702,13 @@ def _generate_and_unwrap(context, obj, props, graph, deadline):
             raise TimeoutError("No Adaptive Seams candidate completed before the time limit")
 
         _set_object_mode(obj, "OBJECT")
-        _write_seams(mesh, best["result"]["seam_flags"])
         mesh.uv_layers[uv_index].data.foreach_set("uv", best["uv_coordinates"])
         mesh.uv_layers.active_index = uv_index
+        _apply_managed_seams(
+            mesh,
+            best["result"]["seam_flags"],
+            previous_seams=old_seam_flags,
+        )
         mesh.update()
         best["metrics"]["iterations_run"] = candidates_run
         best["metrics"]["processing_seconds"] = time.perf_counter() - started
@@ -544,13 +795,14 @@ class UAV_OT_generate_adaptive_seams(_AdaptiveSeamOperator, Operator):
         try:
             _set_object_mode(obj, "OBJECT")
             source, working, copied = _acquire_writable_mesh(obj)
+            _discard_stale_managed_seam_state(working)
             graph = _build_mesh_graph(working, matrix_world=obj.matrix_world, deadline=deadline)
             result = _compute_candidate(
                 working, graph, props,
                 props.adaptive_island_count_preference,
                 deadline,
             )
-            _write_seams(working, result["seam_flags"])
+            generated_count = _apply_managed_seams(working, result["seam_flags"])
             result["metrics"].update({
                 "processing_seconds": time.perf_counter() - started,
                 "before_packing": {"status": "unwrap not run"},
@@ -558,6 +810,8 @@ class UAV_OT_generate_adaptive_seams(_AdaptiveSeamOperator, Operator):
                 "parameters": {
                     "feature_angle_degrees": props.adaptive_feature_angle,
                     "curvature_sensitivity": props.adaptive_curvature_sensitivity,
+                    "concavity_sensitivity": props.adaptive_concavity_sensitivity,
+                    "narrowness_sensitivity": props.adaptive_narrowness_sensitivity,
                     "island_count_preference": props.adaptive_island_count_preference,
                     "minimum_island_area_percent": props.adaptive_minimum_island_area,
                     "seam_length_weight": props.adaptive_seam_length_weight,
@@ -571,6 +825,7 @@ class UAV_OT_generate_adaptive_seams(_AdaptiveSeamOperator, Operator):
                     ] if props.seam_method == "HYBRID" else None,
                 },
             })
+            result["metrics"]["generated_seam_count"] = generated_count
             _store_metrics(props, result["metrics"], obj=obj)
             self.report({"INFO"}, _metric_report(result["metrics"]))
         except Exception as exc:
@@ -603,6 +858,7 @@ class UAV_OT_generate_adaptive_seams_and_unwrap(_AdaptiveSeamOperator, Operator)
         try:
             _set_object_mode(obj, "OBJECT")
             source, working, copied = _acquire_writable_mesh(obj)
+            _discard_stale_managed_seam_state(working)
             old_seam_flags = _read_seams(working)
             graph = _build_mesh_graph(working, matrix_world=obj.matrix_world, deadline=deadline)
             metrics = _generate_and_unwrap(context, obj, props, graph, deadline)
@@ -610,6 +866,8 @@ class UAV_OT_generate_adaptive_seams_and_unwrap(_AdaptiveSeamOperator, Operator)
                 "parameters": {
                     "feature_angle_degrees": props.adaptive_feature_angle,
                     "curvature_sensitivity": props.adaptive_curvature_sensitivity,
+                    "concavity_sensitivity": props.adaptive_concavity_sensitivity,
+                    "narrowness_sensitivity": props.adaptive_narrowness_sensitivity,
                     "island_count_preference": props.adaptive_island_count_preference,
                     "minimum_island_area_percent": props.adaptive_minimum_island_area,
                     "seam_length_weight": props.adaptive_seam_length_weight,
@@ -697,6 +955,13 @@ class UAV_OT_preview_adaptive_seams(_AdaptiveSeamOperator, Operator):
                 self._draw_preview, (), "WINDOW", "POST_VIEW",
             )
             self._preview_area = context.area
+            bpy.app.driver_namespace[_PREVIEW_RUNTIME_KEY] = {
+                "owner": self,
+                "draw_handler": self._draw_handler,
+                "area": self._preview_area,
+                "object_pointer": int(obj.as_pointer()),
+                "mesh_pointer": int(obj.data.as_pointer()),
+            }
             self._preview_area.header_text_set("Adaptive Seams preview · Enter applies · Esc cancels")
             self._preview_area.tag_redraw()
             context.window_manager.modal_handler_add(self)
@@ -725,6 +990,12 @@ class UAV_OT_preview_adaptive_seams(_AdaptiveSeamOperator, Operator):
             gpu.matrix.pop()
 
     def _remove_preview(self):
+        state = bpy.app.driver_namespace.get(_PREVIEW_RUNTIME_KEY)
+        if state is not None and state.get("owner") is self:
+            clear_adaptive_seam_preview()
+            self._draw_handler = None
+            self._preview_area = None
+            return
         handler = getattr(self, "_draw_handler", None)
         if handler is not None:
             try:
@@ -741,24 +1012,40 @@ class UAV_OT_preview_adaptive_seams(_AdaptiveSeamOperator, Operator):
                 pass
 
     def modal(self, context, event):
+        state = bpy.app.driver_namespace.get(_PREVIEW_RUNTIME_KEY)
+        try:
+            source_is_current = (
+                state is not None
+                and state.get("owner") is self
+                and self.obj.as_pointer() == state.get("object_pointer")
+                and self.obj.data.as_pointer() == state.get("mesh_pointer")
+                and context.view_layer.objects.active is self.obj
+            )
+        except ReferenceError:
+            source_is_current = False
+        if not source_is_current:
+            self._remove_preview()
+            return {"CANCELLED"}
         if event.type in {"ESC", "RIGHTMOUSE"}:
             self._remove_preview()
             return {"CANCELLED"}
         if event.type in {"RET", "NUMPAD_ENTER"} and event.value == "PRESS":
             self._remove_preview()
-            if self.obj.name not in bpy.data.objects or self.obj.data is not self.original_mesh:
+            if self.obj.data is not self.original_mesh:
                 self.report({"ERROR"}, "The preview source changed; generate seams again")
                 return {"CANCELLED"}
             source = working = None
             copied = False
             try:
                 source, working, copied = _acquire_writable_mesh(self.obj)
-                _write_seams(working, self.result["seam_flags"])
+                _discard_stale_managed_seam_state(working)
+                generated_count = _apply_managed_seams(working, self.result["seam_flags"])
                 metrics = dict(self.result["metrics"])
                 metrics.update({
                     "algorithm": metrics.get("algorithm", "MeshForge Adaptive Seams"),
                     "stage": "before_unwrap",
                     "preview_sampled": self.preview_sampled,
+                    "generated_seam_count": generated_count,
                 })
                 _store_metrics(context.scene.uav_props, metrics, obj=self.obj)
                 self.report({"INFO"}, _metric_report(metrics))
@@ -770,6 +1057,60 @@ class UAV_OT_preview_adaptive_seams(_AdaptiveSeamOperator, Operator):
         if context.area is not None:
             context.area.tag_redraw()
         return {"PASS_THROUGH"}
+
+
+class UAV_OT_clear_adaptive_seam_preview(Operator):
+    bl_idname = "uav.clear_adaptive_seam_preview"
+    bl_label = "Clear Adaptive Seam Preview"
+    bl_description = "Remove only the temporary seam preview and its viewport handler"
+    bl_options = {"REGISTER"}
+
+    def execute(self, _context):
+        clear_adaptive_seam_preview()
+        self.report({"INFO"}, "Adaptive seam preview cleared; mesh seams were not changed.")
+        return {"FINISHED"}
+
+
+class UAV_OT_restore_adaptive_seams(Operator):
+    bl_idname = "uav.restore_adaptive_seams"
+    bl_label = "Restore Previous Seams"
+    bl_description = "Restore the seam flags that were present before the last MeshForge seam apply"
+    bl_options = {"REGISTER", "UNDO"}
+
+    @classmethod
+    def poll(cls, context):
+        obj = context.active_object
+        return obj is not None and obj.type == "MESH" and obj.mode == "OBJECT"
+
+    def execute(self, context):
+        try:
+            _restore_previous_seams(context.active_object.data)
+        except Exception as exc:
+            self.report({"ERROR"}, str(exc))
+            return {"CANCELLED"}
+        self.report({"INFO"}, "Previous seam flags restored.")
+        return {"FINISHED"}
+
+
+class UAV_OT_remove_generated_adaptive_seams(Operator):
+    bl_idname = "uav.remove_generated_adaptive_seams"
+    bl_label = "Remove Generated Seams"
+    bl_description = "Remove only MeshForge-owned seam edges; preserve manual seams"
+    bl_options = {"REGISTER", "UNDO"}
+
+    @classmethod
+    def poll(cls, context):
+        obj = context.active_object
+        return obj is not None and obj.type == "MESH" and obj.mode == "OBJECT"
+
+    def execute(self, context):
+        try:
+            _remove_generated_seams(context.active_object.data)
+        except Exception as exc:
+            self.report({"ERROR"}, str(exc))
+            return {"CANCELLED"}
+        self.report({"INFO"}, "Generated seam flags removed; manual seams were retained.")
+        return {"FINISHED"}
 
 
 class UAV_OT_export_adaptive_seam_metrics(Operator):

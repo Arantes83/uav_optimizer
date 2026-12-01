@@ -84,8 +84,18 @@ def _union(parent, root_area, first, second):
     return True, first_root
 
 
-def _feature_costs(edge_lengths, dihedral_angles, feature_angle, curvature_sensitivity,
-                   seam_length_weight, feature_preservation_weight):
+def _feature_costs(
+    edge_lengths,
+    dihedral_angles,
+    signed_dihedral_angles,
+    narrowness,
+    feature_angle,
+    curvature_sensitivity,
+    concavity_sensitivity,
+    narrowness_sensitivity,
+    seam_length_weight,
+    feature_preservation_weight,
+):
     if not len(edge_lengths):
         return np.empty(0, dtype=np.float64), 0.0
 
@@ -101,9 +111,22 @@ def _feature_costs(edge_lengths, dihedral_angles, feature_angle, curvature_sensi
         2.0,
     )
     curvature_weight = float(np.clip(curvature_sensitivity, 0.0, 1.0))
+    concavity_weight = float(np.clip(concavity_sensitivity, 0.0, 1.0))
+    narrowness_weight = float(np.clip(narrowness_sensitivity, 0.0, 1.0))
+    concavity_saliency = np.clip(
+        np.maximum(-signed_dihedral_angles, 0.0) / angle_scale,
+        0.0,
+        2.0,
+    )
     feature_saliency = (
-        angle_feature * (1.0 - 0.35 * curvature_weight)
-        + curvature_proxy * (0.35 * curvature_weight)
+        angle_feature * (
+            1.0 - 0.25 * curvature_weight
+            - 0.2 * concavity_weight
+            - 0.15 * narrowness_weight
+        )
+        + curvature_proxy * (0.25 * curvature_weight)
+        + concavity_saliency * (0.2 * concavity_weight)
+        + narrowness * (0.15 * narrowness_weight)
     )
     costs = (
         1.0
@@ -125,11 +148,15 @@ def segment_face_graph(
     dihedral_angles,
     face_areas,
     face_centers=None,
+    signed_dihedral_angles=None,
+    narrowness=None,
     existing_seams,
     fixed_seams=None,
     target_islands=8,
     feature_angle=60.0,
     curvature_sensitivity=0.5,
+    concavity_sensitivity=0.35,
+    narrowness_sensitivity=0.25,
     minimum_island_area=0.0,
     seam_length_weight=0.5,
     feature_preservation_weight=2.0,
@@ -159,6 +186,21 @@ def segment_face_graph(
     dihedral_angles = arrays["dihedral_angles"]
     face_areas = arrays["face_areas"]
     existing_seams = arrays["existing_seams"]
+    signed_dihedral_angles = (
+        np.zeros(len(edge_indices), dtype=np.float64)
+        if signed_dihedral_angles is None
+        else np.asarray(signed_dihedral_angles, dtype=np.float64).reshape(-1)
+    )
+    narrowness = (
+        np.zeros(len(edge_indices), dtype=np.float64)
+        if narrowness is None
+        else np.asarray(narrowness, dtype=np.float64).reshape(-1)
+    )
+    if len(signed_dihedral_angles) != len(edge_indices) or len(narrowness) != len(edge_indices):
+        raise ValueError("signed_dihedral_angles and narrowness must have one value per manifold edge")
+    if not np.all(np.isfinite(signed_dihedral_angles)) or not np.all(np.isfinite(narrowness)):
+        raise ValueError("concavity and narrowness signals must be finite")
+    narrowness = np.clip(narrowness, 0.0, 2.0)
     fixed_seams = (
         np.zeros(len(edge_indices), dtype=np.bool_)
         if fixed_seams is None
@@ -188,14 +230,20 @@ def segment_face_graph(
             "normalized_seam_length": 0.0,
             "mean_feature_saliency": 0.0,
             "mean_cut_feature_saliency": 0.0,
+            "mean_concavity_saliency": 0.0,
+            "mean_narrowness_saliency": 0.0,
         }
 
     started = time.perf_counter()
     merge_costs, mean_edge_length = _feature_costs(
         edge_lengths,
         dihedral_angles,
+        signed_dihedral_angles,
+        narrowness,
         feature_angle,
         curvature_sensitivity,
+        concavity_sensitivity,
+        narrowness_sensitivity,
         seam_length_weight,
         feature_preservation_weight,
     )
@@ -208,9 +256,21 @@ def segment_face_graph(
         0.0,
         2.0,
     )
+    concavity_saliency = np.clip(
+        np.maximum(-signed_dihedral_angles, 0.0) / feature_angle_rad,
+        0.0,
+        2.0,
+    )
     feature_saliency = (
-        angle_feature * (1.0 - 0.35 * curvature_weight)
-        + curvature_proxy * (0.35 * curvature_weight)
+        angle_feature * (
+            1.0
+            - 0.25 * curvature_weight
+            - 0.2 * float(np.clip(concavity_sensitivity, 0.0, 1.0))
+            - 0.15 * float(np.clip(narrowness_sensitivity, 0.0, 1.0))
+        )
+        + curvature_proxy * (0.25 * curvature_weight)
+        + concavity_saliency * (0.2 * float(np.clip(concavity_sensitivity, 0.0, 1.0)))
+        + narrowness * (0.15 * float(np.clip(narrowness_sensitivity, 0.0, 1.0)))
     )
 
     # Existing seams are barriers when preservation is enabled. Stable sorting
@@ -379,6 +439,8 @@ def segment_face_graph(
         "normalized_seam_length": normalized_seam_length,
         "mean_feature_saliency": mean_feature,
         "mean_cut_feature_saliency": mean_cut_feature,
+        "mean_concavity_saliency": float(np.mean(concavity_saliency)) if len(concavity_saliency) else 0.0,
+        "mean_narrowness_saliency": float(np.mean(narrowness)) if len(narrowness) else 0.0,
         "elapsed_seconds": time.perf_counter() - started,
     }
 
