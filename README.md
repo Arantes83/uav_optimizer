@@ -83,9 +83,10 @@ Required:
 
 Optional but supported:
 
-- Official AutoRemesher `1.2.0` Windows x64 runtime, installed locally with `scripts/install_autoremesher.ps1` or selected in add-on preferences
+- Bundled MeshForge AutoRemesher `1.2.0` Windows x64 runtime in the install ZIP
+- A manual AutoRemesher-compatible executable selected in add-on preferences
 - UVPackmaster installed and enabled as a Blender add-on for the `UVPackmaster Addon` engine
-- Visual Studio 2022 Build Tools on Windows for rebuilding the C++ UV packer
+- Visual Studio with the x64 C++ toolchain for rebuilding native components
 
 External requirements:
 
@@ -114,15 +115,9 @@ Then restart Blender or use `Refresh`, and enable `MeshForge UAV` in the add-ons
 
 ### AutoRemesher Runtime
 
-The AutoRemesher executable is not stored in Git. Install the pinned official Windows x64 release from the project root:
+The Windows x64 install ZIP includes the MeshForge headless build. An empty executable preference selects it. A manual executable path remains an explicit override. A local checkout can still use the official upstream runtime as a fallback.
 
-```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\install_autoremesher.ps1
-```
-
-The script checks the upstream ZIP SHA-256, builds and validates a sibling staging folder, then switches the verified `1.2.0` runtime into the active path. It restores the previous runtime if that switch fails. The runtime folder is ignored by Git. In Blender, choose `AutoRemesher` in `Quad Retopology`. An empty executable preference uses the local runtime. Set a manual executable in the add-on preferences when needed.
-
-See [AutoRemesher integration](Documentation/AUTOREMESHER.md) for supported controls, limitations, logs, metrics, and tests.
+See [AutoRemesher integration](Documentation/AUTOREMESHER.md) for use and [the build notes](Documentation/AUTOREMESHER_BUILD.md) for the pinned source, compiler setup, validation results, and package command.
 
 ## Generated Project Data
 

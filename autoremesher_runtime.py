@@ -44,11 +44,19 @@ def resolve_runtime(context=None, manual_path=None):
         manual_path=manual_path,
     )
     if executable is not None:
-        source = "manual" if str(manual_path).strip() else "local"
+        if str(manual_path).strip():
+            source = "manual"
+            runtime_label = "manual executable"
+        elif executable.name.casefold() == "meshforge_autoremesher.exe":
+            source = "bundled"
+            runtime_label = "bundled MeshForge build"
+        else:
+            source = "local"
+            runtime_label = "official fallback"
         return RuntimeStatus(
             executable=executable,
             source=source,
-            message=f"AutoRemesher {autoremesher_core.AUTOREMESHER_VERSION} ready ({source}).",
+            message=f"AutoRemesher {autoremesher_core.AUTOREMESHER_VERSION} ready ({runtime_label}).",
         )
 
     if str(manual_path).strip():
@@ -62,8 +70,8 @@ def resolve_runtime(context=None, manual_path=None):
         executable=None,
         source="missing",
         message=(
-            "AutoRemesher is not installed. Run scripts/install_autoremesher.ps1 "
-            "or set an executable in Add-on Preferences."
+            "The bundled AutoRemesher runtime is missing. Reinstall the Windows x64 MeshForge UAV package "
+            "or set an external executable in Add-on Preferences."
         ),
     )
 
