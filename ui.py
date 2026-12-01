@@ -1,3 +1,5 @@
+import json
+
 import bpy
 from bpy.types import Panel
 from . import addon_images
@@ -73,6 +75,7 @@ class UAV_PT_main_panel(Panel):
         bake   = getattr(scene, "uav_bake_props", None)
         lod    = getattr(scene, "uav_lod_props", None)
         export = getattr(scene, "uav_export_props", None)
+        quality = getattr(scene, "uav_quality_props", None)
         std_uv = getattr(scene, "uav_std_uv_props", None)
 
         missing = [
@@ -84,6 +87,7 @@ class UAV_PT_main_panel(Panel):
                 ("uav_bake_props", bake),
                 ("uav_lod_props", lod),
                 ("uav_export_props", export),
+                ("uav_quality_props", quality),
                 ("uav_std_uv_props", std_uv),
             )
             if value is None
@@ -159,6 +163,84 @@ class UAV_PT_main_panel(Panel):
                 diagnosis.prop(props, "pre_diagnostic_intersection_face_limit", text="Face Limit")
             if props.pre_diagnostic_stale:
                 diagnosis.label(text="Mesh changed. Run diagnosis again.", icon='ERROR')
+
+            quality_box = box.box()
+            quality_box.label(text="Mesh Quality Analysis", icon='INFO')
+            quality_box.prop(quality, "reference_object", text="Compare To")
+            quality_box.prop(quality, "sample_limit", text="Sample Limit")
+            quality_box.prop(quality, "uv_texel_resolution", text="UV Texel Resolution")
+            quality_box.prop(quality, "score_profile", text="Score Profile")
+            row = quality_box.row(align=True)
+            row.operator("uav.analyze_mesh_quality", icon='VIEWZOOM', text="Analyze Quality")
+            export_row = row.row(align=True)
+            export_row.enabled = quality.last_report_ok
+            export_row.operator("uav.export_mesh_quality", icon='EXPORT', text="Export Report")
+            if quality.last_report_ok and quality.last_summary:
+                quality_result = quality_box.box()
+                quality_result.label(text=quality.last_summary, icon='CHECKMARK')
+                try:
+                    quality_report = json.loads(quality.last_report_json)
+                    topology_metrics = quality_report.get("topology", {})
+                    quality_result.label(
+                        text=(
+                            f"Boundary {topology_metrics.get('boundary_edges', 0)} | "
+                            f"Non-manifold {topology_metrics.get('non_manifold_edges', 0)} | "
+                            f"Degenerate {topology_metrics.get('degenerate_faces', 0)} | "
+                            f"Components {topology_metrics.get('components', 0)}"
+                        ),
+                        icon='MESH_DATA',
+                    )
+                    quality_score = quality_report.get("score", {})
+                    if quality_score.get("overall") is not None:
+                        quality_result.label(
+                            text=(
+                                f"{quality_score.get('profile_label', quality_score.get('profile'))}: "
+                                f"{quality_score['overall']:.1f}/100"
+                            ),
+                            icon='SOLO_ON',
+                        )
+                    uv_metrics = quality_report.get("uv", {})
+                    if uv_metrics.get("status") == "available":
+                        quality_result.label(
+                            text=(
+                                f"UV: {uv_metrics.get('island_count', 0)} islands | "
+                                f"Stretch {uv_metrics.get('average_stretch', {}).get('mean') or 0.0:.3f} | "
+                                f"Density {uv_metrics.get('density', {}).get('mean') or 0.0:.4f}"
+                            ),
+                            icon='GROUP_UVS',
+                        )
+                        uv_overlap = uv_metrics.get("overlap_sampling", {})
+                        if uv_overlap.get("status") == "sampled":
+                            sampling_label = (
+                                "UV sample" if uv_overlap.get("complete_triangle_set", False)
+                                else "UV triangle subset"
+                            )
+                            quality_result.label(
+                                text=(
+                                    f"{sampling_label}: coverage {uv_overlap.get('coverage_percent', 0.0):.1f}% | "
+                                    f"Overlap {uv_overlap.get('overlap_percent_of_covered_cells', 0.0):.3f}%"
+                                ),
+                                icon='UV',
+                            )
+                    comparison = quality_report.get("comparison", {})
+                    if comparison.get("status") == "sampled":
+                        distance = comparison.get("bidirectional", {})
+                        quality_result.label(
+                            text=(
+                                f"Surface distance: mean {distance.get('mean', 0.0):.6g} | "
+                                f"RMSE {distance.get('rmse', 0.0):.6g} | "
+                                f"max sampled {distance.get('maximum_sampled', 0.0):.6g}"
+                            ),
+                            icon='MOD_SHRINKWRAP',
+                        )
+                    omitted = quality_report.get("sampling", {}).get("omitted_metrics", [])
+                    for item in omitted[:3]:
+                        quality_result.label(
+                            text=f"Not measured: {item.get('metric', 'metric')} — {item.get('reason', '')}",
+                            icon='ERROR',
+                        )
+                except (TypeError, ValueError, AttributeError):
+                    quality_result.label(text="The saved quality report could not be read.", icon='ERROR')
 
             box.operator("uav.preprocess", icon='PLAY', text="Run Pre-Processing")
             if props.pre_last_report_body.strip():

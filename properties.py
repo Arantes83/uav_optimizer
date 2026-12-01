@@ -4,7 +4,7 @@ from bpy.props import (
     EnumProperty, StringProperty, FloatVectorProperty,
     PointerProperty,
 )
-from bpy.types import AddonPreferences, Collection, PropertyGroup
+from bpy.types import AddonPreferences, Collection, Object, PropertyGroup
 
 
 UV_PACK_ENGINE_ITEMS = (
@@ -1549,6 +1549,68 @@ class UAVLODProperties(PropertyGroup):
         name="Final Tris",
         description="Estimated triangle count of the final generated LOD from the last preview",
         default=0,
+    )
+
+
+class UAVMeshQualityProperties(PropertyGroup):
+    """Settings and last report for bounded mesh quality analysis."""
+
+    reference_object: PointerProperty(
+        name="Compare To",
+        description="Optional reference mesh for bidirectional sampled surface distance",
+        type=Object,
+    )
+    sample_limit: IntProperty(
+        name="Sample Limit",
+        description="Maximum deterministic surface samples per direction and UV raster budget",
+        default=20000,
+        min=256,
+        max=200000,
+    )
+    uv_texel_resolution: IntProperty(
+        name="Reference Resolution",
+        description="Texture resolution used to express the sampled lower-bound UV island gap in texels",
+        default=1024,
+        min=1,
+        max=32768,
+    )
+    score_profile: EnumProperty(
+        name="Score Profile",
+        description="Optional explicit target profile. No general score is shown by default",
+        items=[
+            ("NONE", "Metrics Only", "Report measurements without a score"),
+            ("CLOSED_ASSET", "Closed Asset", "Score against explicit closed-asset targets"),
+            ("OPEN_SURFACE", "Open Surface", "Allow open boundaries and score other declared targets"),
+        ],
+        default="NONE",
+    )
+    last_report_json: StringProperty(
+        name="Last Report JSON",
+        description="Last machine-readable quality report",
+        default="",
+        maxlen=0,
+    )
+    last_summary: StringProperty(
+        name="Last Summary",
+        description="Short description of the last quality analysis",
+        default="",
+        maxlen=2048,
+    )
+    last_report_path: StringProperty(
+        name="Last Export Path",
+        description="Path of the last exported quality report",
+        default="",
+        subtype="FILE_PATH",
+    )
+    last_report_ok: BoolProperty(
+        name="Last Report OK",
+        description="Whether a quality report is available for export",
+        default=False,
+    )
+    last_mesh_signature: StringProperty(
+        name="Last Mesh Signature",
+        description="Signature used to detect mesh or active UV changes after analysis",
+        default="",
     )
 
 
