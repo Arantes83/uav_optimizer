@@ -40,8 +40,11 @@ struct UVPackConfig {
     float sa_initial_temp;
     float sa_cooling_rate;
     float min_occupancy;
+    int   use_cuda; // Optional candidate-position scan for Pixel Perfect packing.
 };
 
 UVPACK_API float       uvpack_run(const UVIsland* islands, int n_islands,
                                   const UVPackConfig* config, UVPlacement* out_placements);
 UVPACK_API const char* uvpack_version(void);
+UVPACK_API int         uvpack_cuda_available(void);
+UVPACK_API int         uvpack_last_backend_used_cuda(void);

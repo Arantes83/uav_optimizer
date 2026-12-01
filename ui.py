@@ -597,6 +597,7 @@ class UAV_PT_main_panel(Panel):
         )
 
         if draw_cpp_controls:
+            col.prop(uvp, "quality_preset", text="Quality Preset")
             col.prop(uvp, "scale_mode", text="Scale Mode")
             if uvp.scale_mode == 'CUSTOM':
                 col.prop(uvp, "custom_scale", text="Custom Scale")
@@ -611,6 +612,13 @@ class UAV_PT_main_panel(Panel):
                 col.prop(uvp, "maxrects_heuristic", text="Heuristic")
             elif uvp.packing_method in {'PIXEL', 'HORIZON'}:
                 col.prop(uvp, "pixel_resolution", text="Pixel Resolution")
+            if uvp.packing_method == 'PIXEL':
+                col.prop(uvp, "packing_backend", text="Candidate Backend")
+                if uvp.packing_backend == 'AUTO':
+                    col.prop(uvp, "cuda_min_islands", text="CUDA Island Threshold")
+                    col.prop(uvp, "cuda_min_resolution", text="CUDA Mask Threshold")
+                info = box.box()
+                info.label(text="CUDA checks Pixel Perfect placement candidates only; CPU remains the fallback.", icon='INFO')
 
             col.prop(uvp, "optimizer",       text="Optimizer")
             col.prop(uvp, "precision",       text="Precision")

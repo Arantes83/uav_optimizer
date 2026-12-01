@@ -47,6 +47,9 @@ uvpack_lib/*.pdb
 uvpack_lib/*.ilk
 uvpack_lib/lib_uvpack_112.dll
 uvpack_lib/lib_uvpack_120.dll
+uvpack_lib/lib_uvpack_130.dll
+uvpack_lib/lib_uvpack_cuda.dll
+uvpack_lib/lib_uvpack_cuda_130.dll
 baking_diagram_preview.png
 baking_diagram_preview2.png
 baking_diagram.png

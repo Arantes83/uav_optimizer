@@ -14,8 +14,8 @@ UV_PACK_ENGINE_ITEMS = (
      "Delegate packing to the UVPackmaster addon installed in Blender"),
     ('BLENDER_NATIVE', "Blender Native",
      "Blender's built-in Pack Islands operator - reliable baseline"),
-    ('CPP_NATIVE', "C++ Native (fast)",
-     "Same algorithm compiled to native C++ - 80-100x faster than Python. "
+    ('CPP_NATIVE', "C++ Native",
+     "Native C++ packing. Optional CUDA candidate checks are available for large Pixel Perfect jobs. "
      "Requires lib_uvpack compiled from uvpack_cpp/ with CMake"),
 )
 
@@ -40,6 +40,17 @@ def _apply_adaptive_seam_preset(self, _context):
         self.adaptive_seam_length_weight,
         self.adaptive_feature_preservation_weight,
     ) = values
+
+
+def _apply_uv_pack_quality_preset(self, _context):
+    values = {
+        "FAST": (120, 4.0, '90', 64),
+        "BALANCED": (500, 15.0, '45', 128),
+        "HIGH_QUALITY": (2500, 60.0, '15', 256),
+    }.get(self.quality_preset)
+    if values is None:
+        return
+    self.precision, self.search_time, self.rotation_step, self.pixel_resolution = values
 
 class UAVOptimizerProperties(PropertyGroup):
 
@@ -1095,6 +1106,37 @@ class UAVUVPackProperties(PropertyGroup):
         items=UV_PACK_ENGINE_ITEMS,
         default='AUTO',
     )
+    quality_preset: EnumProperty(
+        name="Quality Preset",
+        description="Set practical iteration, time, rotation, and mask-resolution defaults",
+        items=[
+            ('FAST', "Fast", "Short search with coarse pixel masks"),
+            ('BALANCED', "Balanced", "Moderate search settings for typical assets"),
+            ('HIGH_QUALITY', "High Quality", "Longer search with finer masks and more rotations"),
+        ],
+        default='BALANCED',
+        update=_apply_uv_pack_quality_preset,
+    )
+    packing_backend: EnumProperty(
+        name="Native Backend",
+        description="Use CUDA for Pixel Perfect candidate checks when a compatible device and optional backend are available",
+        items=[
+            ('AUTO', "Auto", "Use CUDA only for large Pixel Perfect jobs; otherwise use CPU"),
+            ('CPU', "CPU", "Use the native CPU backend"),
+            ('CUDA', "CUDA", "Request the optional CUDA backend with automatic CPU fallback"),
+        ],
+        default='AUTO',
+    )
+    cuda_min_islands: IntProperty(
+        name="CUDA Island Threshold",
+        description="Auto backend uses CUDA only when at least this many islands are present",
+        default=256, min=16, max=1000000,
+    )
+    cuda_min_resolution: IntProperty(
+        name="CUDA Mask Threshold",
+        description="Auto backend uses CUDA only at or above this pixel mask resolution",
+        default=128, min=32, max=1024,
+    )
     uvpm_engine_path: StringProperty(
         name="UVPackmaster Path",
         description=(
@@ -1208,7 +1250,7 @@ class UAVUVPackProperties(PropertyGroup):
             ('30', "30 deg", "Test every 30 degrees"),
             ('15', "15 deg", "Test every 15 degrees - slowest"),
         ],
-        default='90',
+        default='45',
     )
     scale_mode: EnumProperty(
         name="Scale Mode",
@@ -1251,7 +1293,7 @@ class UAVUVPackProperties(PropertyGroup):
     pixel_resolution: IntProperty(
         name="Pixel Resolution",
         description="Resolution of the pixel-accurate raster mask used by the Pixel Perfect solver",
-        default=64, min=32, max=256,
+        default=128, min=32, max=256,
     )
     search_time: FloatProperty(
         name="Search Time (s)",
@@ -1259,7 +1301,7 @@ class UAVUVPackProperties(PropertyGroup):
             "Maximum wall-clock time for the optimiser. 0 = no limit for C++; "
             "UVPackmaster addon direct calls use a safe 10s heuristic timeout"
         ),
-        default=0.0, min=0.0, max=120.0, precision=1,
+        default=15.0, min=0.0, max=120.0, precision=1,
     )
     advanced_heuristic: BoolProperty(
         name="Advanced Heuristic",

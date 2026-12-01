@@ -978,7 +978,34 @@ def run_cpp_pack(obj, bm, uv_layer, props, report_fn=None):
 
     try:
         lib = get_lib()
-        placements, best_occ = lib.pack(islands_data, props, min_occupancy=min_occ)
+        backend_setting = getattr(props, "packing_backend", "AUTO")
+        pixel_resolution = max(1, int(getattr(props, "pixel_resolution", 64)))
+        cuda_thresholds_met = (
+            n >= int(getattr(props, "cuda_min_islands", 256))
+            and pixel_resolution >= int(getattr(props, "cuda_min_resolution", 128))
+        )
+        cuda_supported_method = props.packing_method == 'PIXEL'
+        cuda_available = lib.cuda_available()
+        use_cuda = (
+            backend_setting != 'CPU'
+            and cuda_supported_method
+            and cuda_thresholds_met
+            and cuda_available
+        )
+        if backend_setting == 'CUDA' and not cuda_supported_method and report_fn:
+            report_fn({'WARNING'}, "CUDA candidate search supports Pixel Perfect only; using CPU for this method.")
+        elif backend_setting == 'CUDA' and not cuda_thresholds_met and report_fn:
+            report_fn({'INFO'}, "This job is below the CUDA size thresholds; using CPU.")
+        elif backend_setting == 'CUDA' and not cuda_available and report_fn:
+            report_fn({'WARNING'}, "CUDA backend or compatible device is unavailable; using CPU.")
+
+        placements, best_occ = lib.pack(
+            islands_data,
+            props,
+            min_occupancy=min_occ,
+            use_cuda=use_cuda,
+        )
+        backend_label = "C++ CUDA-assisted" if lib.last_backend_used == 'CUDA' else "C++ CPU"
     except UVPackException as e:
         if report_fn:
             report_fn({'ERROR'}, str(e))
@@ -993,7 +1020,7 @@ def run_cpp_pack(obj, bm, uv_layer, props, report_fn=None):
         props.last_occupancy = cur_occ * 100.0
         props.last_iterations = props.precision
         props.last_time = elapsed
-        props.last_method = f"C++ {props.packing_method}+{props.optimizer} (no improvement)"
+        props.last_method = f"{backend_label} {props.packing_method}+{props.optimizer} (no improvement)"
         if report_fn:
             if cur_oob:
                 report_fn(
@@ -1023,7 +1050,7 @@ def run_cpp_pack(obj, bm, uv_layer, props, report_fn=None):
                 {'ERROR'},
                 "C++ pack returned invalid placement ids. "
                 f"Missing islands: {preview}{suffix}. "
-                "This usually means lib_uvpack.dll is out of sync with the addon files."
+                "This usually means the native packing library is out of sync with the addon files."
             )
         return
 
@@ -1036,7 +1063,7 @@ def run_cpp_pack(obj, bm, uv_layer, props, report_fn=None):
     props.last_occupancy = final_occ * 100.
     props.last_iterations = props.precision
     props.last_time = elapsed
-    props.last_method = f"C++ {props.packing_method}+{props.optimizer}"
+    props.last_method = f"{backend_label} {props.packing_method}+{props.optimizer}"
 
     if report_fn:
         if cur_oob:
