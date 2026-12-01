@@ -308,6 +308,16 @@ class UAV_OT_qem_simplify(Operator):
         return {'RUNNING_MODAL'}
 
     def modal(self, context, event):
+        pipeline_props = getattr(context.scene, "uav_pipeline_props", None)
+        if (
+            pipeline_props is not None
+            and pipeline_props.state == 'RUNNING'
+            and pipeline_props.awaiting_stage_id == "QEM"
+            and pipeline_props.cancel_requested
+        ):
+            self._finish_ui(context)
+            self._notify_pipeline(context, "CANCELLED", "QEM was cancelled by the pipeline controller.")
+            return {'CANCELLED'}
         if event.type == 'TIMER':
             if self.current_task_idx < self.total_tasks:
                 original_obj = self.objects_to_process[self.current_task_idx]
@@ -319,6 +329,7 @@ class UAV_OT_qem_simplify(Operator):
                 except Exception as exc:
                     self._finish_ui(context)
                     self.report({'ERROR'}, f"QEM failed on '{original_obj.name}': {exc}")
+                    self._notify_pipeline(context, "FAILED", str(exc))
                     return {'CANCELLED'}
             else:
                 self._finish_ui(context)
@@ -334,14 +345,36 @@ class UAV_OT_qem_simplify(Operator):
                     f"{len(self.created_qem_chunks)} output mesh(es) in '{self.qem_col_name}' "
                     f"in {elapsed:.2f}s.",
                 )
+                self._notify_pipeline(
+                    context,
+                    "SUCCEEDED",
+                    f"Created {len(self.created_qem_chunks)} QEM output mesh(es).",
+                )
                 return {'FINISHED'}
 
         elif event.type == 'ESC':
             self._finish_ui(context)
             self.report({'WARNING'}, "QEM cancelled.")
+            self._notify_pipeline(context, "CANCELLED", "QEM was cancelled by the user.")
             return {'CANCELLED'}
 
         return {'PASS_THROUGH'}
+
+    def _notify_pipeline(self, context, state, message):
+        try:
+            from .pipeline_controller import complete_external_stage
+
+            complete_external_stage(
+                context,
+                "QEM",
+                state,
+                message,
+                result_object=(self.created_qem_chunks[0] if self.created_qem_chunks else None),
+                created_objects=tuple(getattr(self, "created_qem_chunks", ())),
+                result_collection=getattr(self, "qem_col", None),
+            )
+        except Exception as exc:
+            print(f"MeshForge pipeline QEM callback failed: {exc}")
 
     def _finish_ui(self, context):
         self.wm.progress_end()

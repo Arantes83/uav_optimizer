@@ -191,8 +191,10 @@ class UAV_OT_generate_lods(Operator):
         if col_name not in bpy.data.collections:
             self._lod_col = bpy.data.collections.new(col_name)
             context.scene.collection.children.link(self._lod_col)
+            self._created_lod_collection = True
         else:
             self._lod_col = bpy.data.collections[col_name]
+            self._created_lod_collection = False
 
         self._removed_existing_lods = _remove_existing_lod_objects(self._lod_col, self._base_name)
 
@@ -210,6 +212,18 @@ class UAV_OT_generate_lods(Operator):
         return {'RUNNING_MODAL'}
 
     def modal(self, context, event):
+        pipeline_props = getattr(context.scene, "uav_pipeline_props", None)
+        pipeline_job_active = (
+            pipeline_props is not None
+            and pipeline_props.state == 'RUNNING'
+            and pipeline_props.awaiting_stage_id == "LODS"
+        )
+        if pipeline_job_active and pipeline_props.cancel_requested:
+            self._cancel_pipeline_job(context)
+            return {'CANCELLED'}
+        if pipeline_job_active and event.type in {'ESC', 'RIGHTMOUSE'} and event.value == 'PRESS':
+            self._cancel_pipeline_job(context, user=True)
+            return {'CANCELLED'}
         if event.type != 'TIMER':
             return {'PASS_THROUGH'}
 
@@ -228,6 +242,11 @@ class UAV_OT_generate_lods(Operator):
                 f'LOD{final_level}={self._lod_table[-1]["tris"]:,} tris.'
                 f'{cleanup_msg}',
             )
+            self._notify_pipeline(
+                context,
+                'SUCCEEDED',
+                f'Generated {len(self._created)} LOD object(s).',
+            )
             return {'FINISHED'}
 
         entry = self._lod_table[self._step_idx]
@@ -235,7 +254,17 @@ class UAV_OT_generate_lods(Operator):
             self._process_step(context, entry)
         except Exception as exc:
             self._finish(context)
+            if pipeline_job_active:
+                for obj in tuple(self._created):
+                    _remove_object_safely(obj)
+                if getattr(self, '_created_lod_collection', False) and self._lod_col is not None and not self._lod_col.objects:
+                    try:
+                        context.scene.collection.children.unlink(self._lod_col)
+                        bpy.data.collections.remove(self._lod_col)
+                    except (ReferenceError, RuntimeError):
+                        pass
             self.report({'ERROR'}, f'LOD{entry["level"]} failed: {exc}')
+            self._notify_pipeline(context, 'FAILED', f'LOD{entry["level"]} failed: {exc}')
             return {'CANCELLED'}
 
         self._step_idx += 1
@@ -264,6 +293,37 @@ class UAV_OT_generate_lods(Operator):
             obj.select_set(True)
         if self._created:
             context.view_layer.objects.active = self._created[0]
+
+    def _notify_pipeline(self, context, state, message):
+        try:
+            from .pipeline_controller import complete_external_stage
+
+            complete_external_stage(
+                context,
+                "LODS",
+                state,
+                message,
+                result_object=getattr(self, '_base_obj', None),
+                created_objects=tuple(getattr(self, '_created', ())),
+                result_collection=getattr(self, '_lod_col', None),
+            )
+        except Exception as exc:
+            print(f"MeshForge pipeline LOD callback failed: {exc}")
+
+    def _cancel_pipeline_job(self, context, *, user=False):
+        self._finish(context)
+        for obj in tuple(self._created):
+            _remove_object_safely(obj)
+        if getattr(self, '_created_lod_collection', False) and self._lod_col is not None and not self._lod_col.objects:
+            try:
+                context.scene.collection.children.unlink(self._lod_col)
+                bpy.data.collections.remove(self._lod_col)
+            except (ReferenceError, RuntimeError):
+                pass
+        reason = 'LOD generation cancelled; this job\'s partial LOD copies were removed.'
+        message = 'LOD generation was cancelled by the user.' if user else 'LOD generation was cancelled by the pipeline controller.'
+        self.report({'WARNING'}, reason)
+        self._notify_pipeline(context, 'CANCELLED', message)
 
 
 class UAV_OT_lod_preview(Operator):

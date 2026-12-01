@@ -65,7 +65,7 @@ if "bpy" in locals():
     import importlib
     from . import (
         addon_images, properties, autoremesher_core, autoremesher_runtime,
-        qem_core, uv_utils, mesh_health, mesh_diagnostics, mesh_quality, geometry_classification, retopo_adapters, adaptive_retopology, uvpm_bridge, uvpm_addon, op_preprocess, op_mesh_quality, op_qem, op_quadriflow, op_quadwild, op_autoremesher, op_adaptive_retopology, op_geometry_classification,
+        qem_core, uv_utils, mesh_health, mesh_diagnostics, mesh_quality, geometry_classification, retopo_adapters, adaptive_retopology, uvpm_bridge, uvpm_addon, op_preprocess, op_mesh_quality, op_qem, op_quadriflow, op_quadwild, op_autoremesher, op_adaptive_retopology, op_geometry_classification, pipeline_stages, pipeline_controller, op_pipeline,
         op_shrinkwrap, op_voxel, adaptive_seams_core, op_seam, op_adaptive_seams,
         op_uv, op_packing, op_bake, op_lod, export_core, op_export, ui,
     )
@@ -91,6 +91,9 @@ if "bpy" in locals():
     importlib.reload(op_autoremesher)
     importlib.reload(op_adaptive_retopology)
     importlib.reload(op_geometry_classification)
+    importlib.reload(pipeline_stages)
+    importlib.reload(pipeline_controller)
+    importlib.reload(op_pipeline)
     importlib.reload(op_shrinkwrap)
     importlib.reload(op_voxel)
     importlib.reload(adaptive_seams_core)
@@ -116,6 +119,7 @@ from .properties import (
     UAVUVPackProperties, UAVBakeProperties, UAVLODProperties,
     UAVMeshQualityProperties, UAVAdaptiveRetopologyProperties,
     UAVGeometryClassificationProperties,
+    UAVPipelineProperties,
     UAVExportProperties,
 )
 from .op_uv  import (
@@ -135,6 +139,13 @@ from .op_geometry_classification import (
     UAV_OT_apply_geometry_presets,
     register_handlers as register_geometry_classification_handlers,
     unregister_handlers as unregister_geometry_classification_handlers,
+)
+from .op_pipeline import (
+    UAV_OT_apply_pipeline_preset,
+    UAV_OT_pipeline_start,
+    UAV_OT_pipeline_resume,
+    UAV_OT_pipeline_cancel,
+    UAV_OT_pipeline_discard_checkpoint,
 )
 from .mesh_diagnostics import (
     UAV_OT_mesh_diagnose,
@@ -174,6 +185,7 @@ classes = (
     UAVMeshQualityProperties,
     UAVAdaptiveRetopologyProperties,
     UAVGeometryClassificationProperties,
+    UAVPipelineProperties,
 
     # UI
     UAV_PT_main_panel,
@@ -185,6 +197,11 @@ classes = (
     UAV_OT_adaptive_retopology,
     UAV_OT_classify_geometry,
     UAV_OT_apply_geometry_presets,
+    UAV_OT_apply_pipeline_preset,
+    UAV_OT_pipeline_start,
+    UAV_OT_pipeline_resume,
+    UAV_OT_pipeline_cancel,
+    UAV_OT_pipeline_discard_checkpoint,
     UAV_OT_mesh_diagnose,
     UAV_OT_mesh_diagnostics_clear,
     UAV_OT_select_diagnostic_category,
@@ -235,6 +252,7 @@ SCENE_PROPS = (
     ("uav_quality_props", UAVMeshQualityProperties),
     ("uav_retopo_props", UAVAdaptiveRetopologyProperties),
     ("uav_geometry_props", UAVGeometryClassificationProperties),
+    ("uav_pipeline_props", UAVPipelineProperties),
     ("uav_std_uv_props", UAVUVStandardMethodsProperties),
 )
 
@@ -302,9 +320,11 @@ def register():
     mesh_diagnostics.register_handlers()
     adaptive_seam_operators.register_handlers()
     register_geometry_classification_handlers()
+    pipeline_controller.register_handlers()
 
 
 def unregister():
+    pipeline_controller.unregister_handlers()
     unregister_geometry_classification_handlers()
     adaptive_seam_operators.unregister_handlers()
     mesh_diagnostics.unregister_handlers()

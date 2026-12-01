@@ -986,21 +986,44 @@ class UAV_OT_detail_baking(Operator):
             _restore_context_state(context, state)
 
     def modal(self, context, event):
+        pipeline_props = getattr(context.scene, "uav_pipeline_props", None)
+        if (
+            pipeline_props is not None
+            and pipeline_props.state == 'RUNNING'
+            and pipeline_props.awaiting_stage_id == "BAKE"
+            and pipeline_props.cancel_requested
+        ):
+            self._finish(context)
+            self._notify_pipeline(context, "CANCELLED", "Texture baking was cancelled by the pipeline controller.")
+            return {"CANCELLED"}
         if event.type in {"ESC", "RIGHTMOUSE"}:
             self._finish(context)
             self.report({"WARNING"}, "Bake cancelado.")
+            self._notify_pipeline(context, "CANCELLED", "Texture baking was cancelled by the user.")
             return {"CANCELLED"}
 
         if event.type == "TIMER":
             result = next(self._bake_gen, 0)
             if result == -1:
                 self._finish(context)
+                self._notify_pipeline(context, "FAILED", "Texture baking failed. See the bake operator report.")
                 return {"CANCELLED"}
             if result == 0:
                 self._finish(context)
+                props = context.scene.uav_bake_props
+                state = "SUCCEEDED" if props.last_bake_ok else "FAILED"
+                self._notify_pipeline(context, state, props.last_bake_path or "Texture baking finished without a saved path.")
                 return {"FINISHED"}
 
         return {"PASS_THROUGH"}
+
+    def _notify_pipeline(self, context, state, message):
+        try:
+            from .pipeline_controller import complete_external_stage
+
+            complete_external_stage(context, "BAKE", state, message)
+        except Exception as exc:
+            print(f"MeshForge pipeline bake callback failed: {exc}")
 
     def _finish(self, context):
         wm = context.window_manager

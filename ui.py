@@ -78,6 +78,7 @@ class UAV_PT_main_panel(Panel):
         quality = getattr(scene, "uav_quality_props", None)
         adaptive_retopo = getattr(scene, "uav_retopo_props", None)
         geometry = getattr(scene, "uav_geometry_props", None)
+        pipeline = getattr(scene, "uav_pipeline_props", None)
         std_uv = getattr(scene, "uav_std_uv_props", None)
 
         missing = [
@@ -92,6 +93,7 @@ class UAV_PT_main_panel(Panel):
                 ("uav_quality_props", quality),
                 ("uav_retopo_props", adaptive_retopo),
                 ("uav_geometry_props", geometry),
+                ("uav_pipeline_props", pipeline),
                 ("uav_std_uv_props", std_uv),
             )
             if value is None
@@ -112,6 +114,75 @@ class UAV_PT_main_panel(Panel):
         else:
             banner = layout.box()
             banner.label(text="MeshForge UAV", icon='INFO')
+
+        pipeline_box = layout.box()
+        pipeline_box.label(text="One-Click Asset Pipeline", icon='PLAY')
+        row = pipeline_box.row(align=True)
+        row.prop(pipeline, "preset", text="Workflow")
+        row.operator("uav.apply_pipeline_preset", text="Apply Preset", icon='PREFERENCES')
+        pipeline_box.label(text="Presets map to existing controls. Review stage switches before starting.", icon='INFO')
+
+        switches = pipeline_box.column(align=True)
+        row = switches.row(align=True)
+        row.prop(pipeline, "allow_repair")
+        row.prop(pipeline, "use_qem")
+        row = switches.row(align=True)
+        row.prop(pipeline, "use_retopology")
+        row.prop(pipeline, "use_seams")
+        row = switches.row(align=True)
+        row.prop(pipeline, "use_unwrap")
+        row.prop(pipeline, "use_packing")
+        row = switches.row(align=True)
+        row.prop(pipeline, "use_bake")
+        row.prop(pipeline, "use_lods")
+        row.prop(pipeline, "use_export")
+
+        if pipeline.allow_repair:
+            pipeline_box.prop(props, "pre_repair_mode", text="Repair Policy")
+        if pipeline.use_retopology:
+            retopo_box = pipeline_box.box()
+            retopo_box.label(text="Retopology Settings")
+            retopo_box.prop(adaptive_retopo, "engine")
+            retopo_box.prop(adaptive_retopo, "budget_mode")
+            row = retopo_box.row(align=True)
+            row.prop(adaptive_retopo, "target_quads")
+            row.prop(adaptive_retopo, "max_attempts")
+        if pipeline.use_bake:
+            pipeline_box.prop(bake, "output_dir", text="Bake Output")
+        if pipeline.use_export:
+            pipeline_box.prop(export, "output_dir", text="Export Output")
+
+        row = pipeline_box.row(align=True)
+        row.operator("uav.pipeline_start", text="Start", icon='PLAY')
+        row.operator("uav.pipeline_resume", text="Resume / Retry", icon='FILE_REFRESH')
+        row.operator("uav.pipeline_cancel", text="Cancel", icon='CANCEL')
+        if pipeline.resume_available and pipeline.state != 'RUNNING':
+            pipeline_box.operator("uav.pipeline_discard_checkpoint", icon='TRASH', text="Discard Checkpoint")
+        pipeline_box.prop(pipeline, "progress", text="Progress", slider=True)
+        state_icon = {
+            'IDLE': 'RADIOBUT_OFF',
+            'RUNNING': 'TIME',
+            'SUCCEEDED': 'CHECKMARK',
+            'PARTIAL': 'ERROR',
+            'FAILED': 'CANCEL',
+            'CANCELLED': 'CANCEL',
+        }.get(pipeline.state, 'INFO')
+        pipeline_box.label(text=f"{pipeline.state.title()}: {pipeline.current_stage_name or pipeline.last_summary}", icon=state_icon)
+        if pipeline.state == 'RUNNING':
+            pipeline_box.label(text="Cancel takes effect between stages or at an operator's safe stop point.", icon='INFO')
+        if pipeline.last_summary and pipeline.state != 'IDLE':
+            pipeline_box.label(text=pipeline.last_summary)
+        try:
+            pipeline_records = json.loads(pipeline.stage_log_json or "[]")
+            for record in pipeline_records[-5:]:
+                status = record.get("status", "UNKNOWN")
+                record_icon = 'CHECKMARK' if status == 'SUCCEEDED' else 'ERROR' if status in {'FAILED', 'PARTIAL'} else 'INFO'
+                message = str(record.get("message", ""))
+                if len(message) > 96:
+                    message = message[:93] + "..."
+                pipeline_box.label(text=f"{record.get('name', record.get('id', 'Stage'))}: {status} — {message}", icon=record_icon)
+        except (TypeError, ValueError):
+            pipeline_box.label(text="The saved stage log could not be read.", icon='ERROR')
 
         # -- 1. Pre-Processing ----------------------------------------
         box = layout.box()
