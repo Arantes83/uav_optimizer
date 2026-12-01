@@ -1699,6 +1699,41 @@ class UAVMeshQualityProperties(PropertyGroup):
     )
 
 
+class UAVGeometryClassificationProperties(PropertyGroup):
+    """Heuristic mesh class, manual override, and last descriptor report."""
+
+    manual_override: EnumProperty(
+        name="Geometry Class Override",
+        description="Override the heuristic label used for recommendations; this does not alter geometry",
+        items=[
+            ('AUTO', "Automatic", "Use the deterministic geometry heuristic"),
+            ('ORGANIC', "Organic", "Organic or smoothly varying shapes"),
+            ('HARD_SURFACE', "Hard Surface", "Sharp edges and engineered shapes"),
+            ('ARCHITECTURE', "Architecture", "Buildings and axis-aligned structures"),
+            ('TERRAIN', "Terrain", "Terrain, ground, or broad open surfaces"),
+            ('VEGETATION', "Vegetation", "Thin, irregular, or disconnected plant-like geometry"),
+            ('THIN_SURFACE', "Thin Surface", "Sheet-like or very flat geometry"),
+            ('MIXED_GEOMETRY', "Mixed Geometry", "Several different geometric patterns"),
+            ('SCAN_PHOTOGRAMMETRY', "Scan / Photogrammetry", "Irregular topology often found in scans"),
+            ('UNKNOWN', "Unknown", "Do not apply a specific geometry class"),
+        ],
+        default='AUTO',
+    )
+    last_report_json: StringProperty(
+        name="Classification Report JSON",
+        description="Last machine-readable geometry descriptors and heuristic labels",
+        default="",
+        maxlen=0,
+        options={'HIDDEN'},
+    )
+    last_summary: StringProperty(name="Last Classification", default="", maxlen=1024)
+    last_object: PointerProperty(name="Classified Object", type=Object, options={'HIDDEN'})
+    last_mesh_signature: StringProperty(name="Last Mesh Signature", default="", options={'HIDDEN'})
+    last_manual_override: StringProperty(name="Last Override", default="", options={'HIDDEN'})
+    last_report_ok: BoolProperty(name="Classification Available", default=False, options={'HIDDEN'})
+    presets_applied: BoolProperty(name="Suggested Presets Applied", default=False, options={'HIDDEN'})
+
+
 class UAVExportProperties(PropertyGroup):
     """Parameters for engine export. Registered as Scene.uav_export_props."""
 

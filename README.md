@@ -35,6 +35,7 @@ The current supported panel flow is:
 
 - Clean dense photogrammetry, LiDAR, scan, and terrain meshes before destructive processing
 - Analyze topology, face shape, UV metrics, and optional sampled distance against a reference mesh
+- Classify geometric patterns with bounded evidence and suggest non-destructive processing presets
 - Recommend a retopology engine and compare bounded candidates while preserving the source mesh
 - Remove duplicate vertices, degenerate faces, spikes, and inconsistent mesh data
 - Simplify meshes with Blender decimation, True QEM, or edge-length driven reduction
@@ -62,6 +63,7 @@ The current supported panel flow is:
 - Optionally create a documented glTF ORM sidecar from baked AO, Roughness, and Metallic maps without changing source textures
 
 See [Adaptive and Hybrid Seams](Documentation/ADAPTIVE_SEAMS.md) for algorithm details, controls, limits, and test results.
+See [Geometry Classification](Documentation/GEOMETRY_CLASSIFICATION.md) for its descriptors, limits, and heuristic rules.
 
 ## Packing Backends
 
@@ -256,6 +258,7 @@ uav_optimizer/
 - UV packing backends: [Documentation/UV_PACKING.md](Documentation/UV_PACKING.md)
 - Multi-engine export: [Documentation/ENGINE_EXPORT.md](Documentation/ENGINE_EXPORT.md)
 - Mesh quality analysis: [Documentation/MESH_QUALITY.md](Documentation/MESH_QUALITY.md)
+- Geometry classification: [Documentation/GEOMETRY_CLASSIFICATION.md](Documentation/GEOMETRY_CLASSIFICATION.md)
 - Adaptive retopology: [Documentation/ADAPTIVE_RETOPOLOGY.md](Documentation/ADAPTIVE_RETOPOLOGY.md)
 - AutoRemesher: [Documentation/AUTOREMESHER.md](Documentation/AUTOREMESHER.md)
 

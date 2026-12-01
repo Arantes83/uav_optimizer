@@ -77,6 +77,7 @@ class UAV_PT_main_panel(Panel):
         export = getattr(scene, "uav_export_props", None)
         quality = getattr(scene, "uav_quality_props", None)
         adaptive_retopo = getattr(scene, "uav_retopo_props", None)
+        geometry = getattr(scene, "uav_geometry_props", None)
         std_uv = getattr(scene, "uav_std_uv_props", None)
 
         missing = [
@@ -90,6 +91,7 @@ class UAV_PT_main_panel(Panel):
                 ("uav_export_props", export),
                 ("uav_quality_props", quality),
                 ("uav_retopo_props", adaptive_retopo),
+                ("uav_geometry_props", geometry),
                 ("uav_std_uv_props", std_uv),
             )
             if value is None
@@ -165,6 +167,55 @@ class UAV_PT_main_panel(Panel):
                 diagnosis.prop(props, "pre_diagnostic_intersection_face_limit", text="Face Limit")
             if props.pre_diagnostic_stale:
                 diagnosis.label(text="Mesh changed. Run diagnosis again.", icon='ERROR')
+
+            geometry_box = box.box()
+            geometry_box.label(text="Geometry Classification", icon='OUTLINER_OB_MESH')
+            geometry_box.prop(geometry, "manual_override", text="Class Override")
+            row = geometry_box.row(align=True)
+            row.operator("uav.classify_geometry", icon='VIEWZOOM', text="Analyze Shape")
+            apply_row = row.row(align=True)
+            classification_current = (
+                geometry.last_object == context.active_object
+                and geometry.manual_override == geometry.last_manual_override
+            )
+            apply_row.enabled = geometry.last_report_ok and classification_current
+            apply_row.operator("uav.apply_geometry_presets", icon='PREFERENCES', text="Apply Suggestions")
+            geometry_box.label(text="Labels are heuristic evidence, not probabilities or certain identities.", icon='INFO')
+            if geometry.last_report_ok and not classification_current:
+                geometry_box.label(text="The mesh or manual override changed. Analyze again.", icon='ERROR')
+            if geometry.last_report_ok and classification_current and geometry.last_summary:
+                geometry_result = geometry_box.box()
+                geometry_result.label(text=geometry.last_summary, icon='CHECKMARK')
+                try:
+                    classification = json.loads(geometry.last_report_json)
+                    geometry_result.label(
+                        text=f"Method: {classification.get('classification_kind', 'unknown')} | {classification.get('formula_version', 'unknown')}"
+                    )
+                    for item in classification.get("heuristic_labels", [])[:3]:
+                        strength = item.get("heuristic_strength")
+                        suffix = "manual" if strength is None else f"heuristic {strength:.0f}/100"
+                        geometry_result.label(text=f"{item.get('label', 'Unknown')}: {suffix}")
+                        for evidence in item.get("evidence", [])[:2]:
+                            value = evidence.get("value")
+                            formatted = f"{value:.3f}" if isinstance(value, (int, float)) else str(value)
+                            geometry_result.label(
+                                text=f"  {evidence.get('descriptor', 'evidence')}: {formatted}"
+                            )
+                    suggestions = classification.get("recommendations", {})
+                    geometry_result.label(
+                        text=(
+                            f"Suggested: seams {suggestions.get('adaptive_seam_preset', 'BALANCED')} | "
+                            f"packing {suggestions.get('uv_pack_quality_preset', 'BALANCED')} | "
+                            f"quality {suggestions.get('mesh_quality_profile', 'CLOSED_ASSET')}"
+                        ),
+                        icon='PREFERENCES',
+                    )
+                    if geometry.presets_applied:
+                        geometry_result.label(text="Suggested starting presets applied.", icon='CHECKMARK')
+                    for warning in classification.get("sampling", {}).get("warnings", [])[:2]:
+                        geometry_result.label(text=warning, icon='INFO')
+                except (TypeError, ValueError, AttributeError):
+                    geometry_result.label(text="The saved classification report could not be read.", icon='ERROR')
 
             quality_box = box.box()
             quality_box.label(text="Mesh Quality Analysis", icon='INFO')

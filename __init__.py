@@ -65,7 +65,7 @@ if "bpy" in locals():
     import importlib
     from . import (
         addon_images, properties, autoremesher_core, autoremesher_runtime,
-        qem_core, uv_utils, mesh_health, mesh_diagnostics, mesh_quality, retopo_adapters, adaptive_retopology, uvpm_bridge, uvpm_addon, op_preprocess, op_mesh_quality, op_qem, op_quadriflow, op_quadwild, op_autoremesher, op_adaptive_retopology,
+        qem_core, uv_utils, mesh_health, mesh_diagnostics, mesh_quality, geometry_classification, retopo_adapters, adaptive_retopology, uvpm_bridge, uvpm_addon, op_preprocess, op_mesh_quality, op_qem, op_quadriflow, op_quadwild, op_autoremesher, op_adaptive_retopology, op_geometry_classification,
         op_shrinkwrap, op_voxel, adaptive_seams_core, op_seam, op_adaptive_seams,
         op_uv, op_packing, op_bake, op_lod, export_core, op_export, ui,
     )
@@ -78,6 +78,7 @@ if "bpy" in locals():
     importlib.reload(mesh_health)
     importlib.reload(mesh_diagnostics)
     importlib.reload(mesh_quality)
+    importlib.reload(geometry_classification)
     importlib.reload(retopo_adapters)
     importlib.reload(adaptive_retopology)
     importlib.reload(uvpm_bridge)
@@ -89,6 +90,7 @@ if "bpy" in locals():
     importlib.reload(op_quadwild)
     importlib.reload(op_autoremesher)
     importlib.reload(op_adaptive_retopology)
+    importlib.reload(op_geometry_classification)
     importlib.reload(op_shrinkwrap)
     importlib.reload(op_voxel)
     importlib.reload(adaptive_seams_core)
@@ -113,6 +115,7 @@ from .properties import (
     UAVUVStandardMethodsProperties,
     UAVUVPackProperties, UAVBakeProperties, UAVLODProperties,
     UAVMeshQualityProperties, UAVAdaptiveRetopologyProperties,
+    UAVGeometryClassificationProperties,
     UAVExportProperties,
 )
 from .op_uv  import (
@@ -127,6 +130,12 @@ from .ui import UAV_PT_main_panel
 from .op_preprocess import UAV_OT_preprocess
 from .op_mesh_quality import UAV_OT_analyze_mesh_quality, UAV_OT_export_mesh_quality
 from .op_adaptive_retopology import UAV_OT_adaptive_retopology
+from .op_geometry_classification import (
+    UAV_OT_classify_geometry,
+    UAV_OT_apply_geometry_presets,
+    register_handlers as register_geometry_classification_handlers,
+    unregister_handlers as unregister_geometry_classification_handlers,
+)
 from .mesh_diagnostics import (
     UAV_OT_mesh_diagnose,
     UAV_OT_mesh_diagnostics_clear,
@@ -164,6 +173,7 @@ classes = (
     UAVExportProperties,
     UAVMeshQualityProperties,
     UAVAdaptiveRetopologyProperties,
+    UAVGeometryClassificationProperties,
 
     # UI
     UAV_PT_main_panel,
@@ -173,6 +183,8 @@ classes = (
     UAV_OT_analyze_mesh_quality,
     UAV_OT_export_mesh_quality,
     UAV_OT_adaptive_retopology,
+    UAV_OT_classify_geometry,
+    UAV_OT_apply_geometry_presets,
     UAV_OT_mesh_diagnose,
     UAV_OT_mesh_diagnostics_clear,
     UAV_OT_select_diagnostic_category,
@@ -222,6 +234,7 @@ SCENE_PROPS = (
     ("uav_export_props", UAVExportProperties),
     ("uav_quality_props", UAVMeshQualityProperties),
     ("uav_retopo_props", UAVAdaptiveRetopologyProperties),
+    ("uav_geometry_props", UAVGeometryClassificationProperties),
     ("uav_std_uv_props", UAVUVStandardMethodsProperties),
 )
 
@@ -288,9 +301,11 @@ def register():
         _safe_register_scene_prop(name, prop_type)
     mesh_diagnostics.register_handlers()
     adaptive_seam_operators.register_handlers()
+    register_geometry_classification_handlers()
 
 
 def unregister():
+    unregister_geometry_classification_handlers()
     adaptive_seam_operators.unregister_handlers()
     mesh_diagnostics.unregister_handlers()
     for name, _prop_type in reversed(SCENE_PROPS):

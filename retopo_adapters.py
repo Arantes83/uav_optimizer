@@ -4,7 +4,7 @@ import math
 
 import bpy
 
-from . import autoremesher_runtime, mesh_health
+from . import autoremesher_runtime, geometry_classification, mesh_health
 
 
 ENGINE_LABELS = {
@@ -47,14 +47,20 @@ def available_engines(context):
 def recommend_engine(context, obj, engines=None):
     """Recommend an available engine from topology readiness and input size."""
     engines = engines or available_engines(context)
-    health = mesh_health.analyze_mesh_health(obj, detailed=True, check_intersections=False)
+    geometry_props = getattr(context.scene, "uav_geometry_props", None)
+    classification = geometry_classification.classify_geometry(
+        context,
+        obj,
+        manual_override=getattr(geometry_props, "manual_override", "AUTO"),
+    )
+    readiness = classification["readiness"]
     face_count = len(obj.data.polygons)
     risky = bool(
-        health.non_manifold_edges
-        or health.non_manifold_vertices
-        or health.degenerate_faces
-        or health.loose_edges
-        or health.loose_vertices
+        readiness["non_manifold_edges"]
+        or readiness["non_manifold_vertices"]
+        or readiness["degenerate_faces"]
+        or readiness["loose_edges"]
+        or readiness["loose_vertices"]
     )
     scores = {engine: 0 for engine in ENGINE_LABELS}
     reasons = {engine: [] for engine in ENGINE_LABELS}
@@ -62,7 +68,7 @@ def recommend_engine(context, obj, engines=None):
     if engines["AUTOREMESHER"]["available"]:
         scores["AUTOREMESHER"] += 4
         reasons["AUTOREMESHER"].append("the local CLI runtime is ready")
-        if risky or health.boundary_edges:
+        if risky or readiness["boundary_edges"]:
             scores["AUTOREMESHER"] += 3
             reasons["AUTOREMESHER"].append("input has open or risky topology")
         if face_count >= 100_000:
@@ -72,7 +78,7 @@ def recommend_engine(context, obj, engines=None):
     if engines["QUADRIFLOW"]["available"]:
         scores["QUADRIFLOW"] += 2
         reasons["QUADRIFLOW"].append("the native operator is available")
-        if not risky and not health.boundary_edges:
+        if not risky and not readiness["boundary_edges"]:
             scores["QUADRIFLOW"] += 3
             reasons["QUADRIFLOW"].append("the input passes the closed-manifold readiness checks")
         else:
@@ -85,7 +91,7 @@ def recommend_engine(context, obj, engines=None):
     if engines["QUADWILD"]["available"]:
         scores["QUADWILD"] += 1
         reasons["QUADWILD"].append("the bundled feature-aware engine is registered")
-        if not risky and not health.boundary_edges:
+        if not risky and not readiness["boundary_edges"]:
             scores["QUADWILD"] += 3
             reasons["QUADWILD"].append("the input passes the closed-manifold readiness checks")
         else:
@@ -95,6 +101,29 @@ def recommend_engine(context, obj, engines=None):
             scores["QUADWILD"] -= 2
             reasons["QUADWILD"].append("the input is large for its synchronous field and ILP stages")
 
+    class_label = classification["primary_label"]
+    class_strength = classification["all_heuristic_scores"].get(class_label, 0.0)
+    if classification["manual_override"] != "AUTO":
+        class_strength = 100.0
+    if class_strength >= 35.0:
+        if class_label in {"ARCHITECTURE", "HARD_SURFACE"}:
+            scores["QUADWILD"] += 2
+            scores["QUADRIFLOW"] -= 1
+            reasons["QUADWILD"].append(f"geometry label {class_label} supports testing the feature-aware engine")
+        elif class_label == "ORGANIC":
+            scores["QUADRIFLOW"] += 2
+            reasons["QUADRIFLOW"].append("organic geometry heuristic supports testing QuadriFlow")
+        elif class_label in {"SCAN_PHOTOGRAMMETRY", "VEGETATION", "MIXED_GEOMETRY"}:
+            scores["AUTOREMESHER"] += 2
+            reasons["AUTOREMESHER"].append(f"geometry label {class_label} supports the CLI's adaptive target controls")
+        elif class_label == "TERRAIN":
+            scores["AUTOREMESHER"] += 1
+            scores["QUADRIFLOW"] += 1
+            reasons["AUTOREMESHER"].append("terrain heuristic favors a bounded comparison with the CLI")
+        if class_strength < 55.0 and classification["manual_override"] == "AUTO":
+            for engine in reasons:
+                reasons[engine].append(f"weak geometry heuristic label {class_label}; use as a tie-break only")
+
     candidates = [name for name, details in engines.items() if details["available"]]
     selected = max(candidates, key=lambda name: (scores[name], name == "AUTOREMESHER")) if candidates else None
     return {
@@ -103,15 +132,16 @@ def recommend_engine(context, obj, engines=None):
         "scores": scores,
         "reasons": reasons.get(selected, []) if selected else [],
         "readiness": {
-            "status": health.status,
+            "status": readiness["status"],
             "faces": face_count,
-            "boundary_edges": int(health.boundary_edges),
-            "non_manifold_edges": int(health.non_manifold_edges),
-            "non_manifold_vertices": int(health.non_manifold_vertices),
-            "degenerate_faces": int(health.degenerate_faces),
-            "loose_edges": int(health.loose_edges),
-            "loose_vertices": int(health.loose_vertices),
+            "boundary_edges": int(readiness["boundary_edges"]),
+            "non_manifold_edges": int(readiness["non_manifold_edges"]),
+            "non_manifold_vertices": int(readiness["non_manifold_vertices"]),
+            "degenerate_faces": int(readiness["degenerate_faces"]),
+            "loose_edges": int(readiness["loose_edges"]),
+            "loose_vertices": int(readiness["loose_vertices"]),
         },
+        "geometry_classification": classification,
     }
 
 
