@@ -9,7 +9,7 @@ bl_info = {
         "Pre-processing, QEM decimation, quad retopology (QuadriFlow, QuadWild, AutoRemesher, "
         "Voxel, Grid Projection), grid seam generation, native Blender UV unwrap, "
         "advanced UV island packing, Albedo / AO / Normal map baking, LOD generation, "
-        "and engine-ready FBX export."
+        "and multi-format engine-ready asset export."
     ),
     "warning": "Release candidate build; APIs and generated outputs may change.",
     "category": "3D View",
@@ -67,7 +67,7 @@ if "bpy" in locals():
         addon_images, properties, autoremesher_core, autoremesher_runtime,
         qem_core, uv_utils, mesh_health, mesh_diagnostics, uvpm_bridge, uvpm_addon, op_preprocess, op_qem, op_quadriflow, op_quadwild, op_autoremesher,
         op_shrinkwrap, op_voxel, adaptive_seams_core, op_seam, op_adaptive_seams,
-        op_uv, op_packing, op_bake, op_lod, op_export, ui,
+        op_uv, op_packing, op_bake, op_lod, export_core, op_export, ui,
     )
     importlib.reload(addon_images)
     importlib.reload(properties)
@@ -93,6 +93,7 @@ if "bpy" in locals():
     importlib.reload(op_packing)
     importlib.reload(op_bake)
     importlib.reload(op_lod)
+    importlib.reload(export_core)
     importlib.reload(op_export)
     importlib.reload(ui)
 

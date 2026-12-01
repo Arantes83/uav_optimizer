@@ -1555,12 +1555,25 @@ class UAVLODProperties(PropertyGroup):
 class UAVExportProperties(PropertyGroup):
     """Parameters for engine export. Registered as Scene.uav_export_props."""
 
+    export_format: EnumProperty(
+        name="Format",
+        description="Asset file format. Blender exporter availability is checked at runtime",
+        items=[
+            ("FBX", "FBX", "Export an FBX package"),
+            ("GLTF", "glTF", "Export glTF JSON, binary buffer, and texture files"),
+            ("GLB", "GLB", "Export a binary glTF package"),
+            ("OBJ", "OBJ", "Export OBJ with MTL and external textures"),
+        ],
+        default="FBX",
+    )
     target_engine: EnumProperty(
         name="Target Engine",
-        description="Engine preset used for FBX axis, scale and tangent export",
+        description="Target engine. Export settings are applied only where the format supports them",
         items=[
             ("UNREAL", "Unreal Engine", "Z-up FBX preset with -X forward"),
             ("UNITY", "Unity", "Y-up FBX preset with -Z forward"),
+            ("GODOT", "Godot", "Y-up scene convention"),
+            ("GENERIC", "Generic", "Use common asset interchange settings"),
         ],
         default="UNREAL",
     )
@@ -1582,7 +1595,7 @@ class UAVExportProperties(PropertyGroup):
     )
     asset_name: StringProperty(
         name="Asset Name",
-        description="Base filename for the exported FBX. Leave empty to derive it from the object or LOD collection",
+        description="Base filename for the export package. Leave empty to derive it from the object or LOD collection",
         default="",
     )
     collection_name: StringProperty(
@@ -1597,13 +1610,27 @@ class UAVExportProperties(PropertyGroup):
     )
     global_scale: FloatProperty(
         name="Global Scale",
-        description="Scale multiplier passed to Blender's FBX exporter",
+        description="Scale multiplier for formats whose active exporter exposes this option",
         default=1.0, min=0.0001, max=100000.0, precision=4,
     )
     include_textures: BoolProperty(
         name="Copy Material Textures",
-        description="Copy image textures referenced by exported materials next to the FBX package",
+        description="Include material textures in the package. glTF and OBJ omit materials when disabled",
         default=True,
+    )
+    texture_profile: EnumProperty(
+        name="Texture Profile",
+        description="Create a separate non-destructive channel-packed map from baked data maps",
+        items=[
+            ("NONE", "Individual Maps", "Keep each baked map as a separate image"),
+            ("GLTF_ORM", "glTF ORM Sidecar", "Write AO to R, Roughness to G, and Metallic to B"),
+        ],
+        default="NONE",
+    )
+    embed_textures: BoolProperty(
+        name="Embed Textures",
+        description="Embed textures in FBX only when the installed FBX exporter supports it",
+        default=False,
     )
     texture_subdir: StringProperty(
         name="Texture Folder",
@@ -1612,7 +1639,7 @@ class UAVExportProperties(PropertyGroup):
     )
     apply_modifiers: BoolProperty(
         name="Apply Modifiers",
-        description="Evaluate mesh modifiers during FBX export",
+        description="Evaluate mesh modifiers when the selected exporter supports this option",
         default=True,
     )
     export_tangents: BoolProperty(
@@ -1622,7 +1649,7 @@ class UAVExportProperties(PropertyGroup):
     )
     triangulate: BoolProperty(
         name="Triangulate",
-        description="Triangulate faces during FBX export. Keep off if the engine importer should triangulate",
+        description="Triangulate faces when the selected exporter supports this option",
         default=False,
     )
     use_custom_props: BoolProperty(
@@ -1632,7 +1659,7 @@ class UAVExportProperties(PropertyGroup):
     )
     last_export_path: StringProperty(
         name="Last Path",
-        description="FBX path produced by the most recent engine export",
+        description="Primary asset file produced by the most recent engine export",
         default="",
     )
     last_texture_dir: StringProperty(

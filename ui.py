@@ -2,6 +2,7 @@ import bpy
 from bpy.types import Panel
 from . import addon_images
 from . import autoremesher_runtime
+from . import export_core
 from . import uvpm_addon
 
 
@@ -715,6 +716,7 @@ class UAV_PT_main_panel(Panel):
         col.use_property_split    = True
         col.use_property_decorate = False
 
+        col.prop(export, "export_format", text="Format")
         col.prop(export, "target_engine", text="Target")
         col.prop(export, "scope", text="Scope")
         if export.scope == 'LOD_COLLECTION':
@@ -725,15 +727,20 @@ class UAV_PT_main_panel(Panel):
         box.separator(factor=0.4)
 
         opt_box = box.box()
-        opt_box.label(text="FBX Package", icon='FILE_3D')
+        opt_box.label(text=f"{export.export_format} Export", icon='FILE_3D')
         opt_col = opt_box.column(align=True)
         opt_col.use_property_split    = True
         opt_col.use_property_decorate = False
-        opt_col.prop(export, "global_scale", text="Global Scale")
         opt_col.prop(export, "apply_modifiers", text="Apply Modifiers")
-        opt_col.prop(export, "export_tangents", text="Tangents")
-        opt_col.prop(export, "triangulate", text="Triangulate")
-        opt_col.prop(export, "use_custom_props", text="Custom Props")
+        if export.export_format in {'FBX', 'OBJ'}:
+            opt_col.prop(export, "global_scale", text="Global Scale")
+            opt_col.prop(export, "triangulate", text="Triangulate")
+        if export.export_format in {'FBX', 'GLTF', 'GLB'}:
+            opt_col.prop(export, "export_tangents", text="Tangents")
+        if export.export_format == 'FBX':
+            opt_col.prop(export, "use_custom_props", text="Custom Props")
+            if export_core.export_parameter_available(bpy, 'FBX', 'embed_textures'):
+                opt_col.prop(export, "embed_textures", text="Embed Textures")
 
         tex_box = box.box()
         tex_box.label(text="Textures", icon='TEXTURE')
@@ -743,11 +750,24 @@ class UAV_PT_main_panel(Panel):
         tex_col.prop(export, "include_textures", text="Copy Textures")
         if export.include_textures:
             tex_col.prop(export, "texture_subdir", text="Folder")
+            if export.export_format in {'GLTF', 'GLB'}:
+                tex_col.prop(export, "texture_profile", text="Channel Profile")
 
         box.separator(factor=0.5)
         run_row = box.row(align=True)
         run_row.scale_y = 1.4
-        run_row.operator("uav.export_engine_asset", icon='EXPORT', text="Export FBX Package")
+        available = export_core.export_format_available(bpy, export.export_format)
+        run_row.enabled = available
+        run_row.operator(
+            "uav.export_engine_asset",
+            icon='EXPORT',
+            text=f"Export {export.export_format} Package",
+        )
+        if not available:
+            box.label(
+                text=f"Blender has no active {export.export_format} exporter.",
+                icon='ERROR',
+            )
 
         if export.last_export_ok and export.last_export_path:
             res_box = box.box()
