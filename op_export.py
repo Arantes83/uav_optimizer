@@ -1,19 +1,24 @@
-"""
-op_export.py - Engine-ready FBX export for the UAV asset pipeline.
-"""
+"""Multi-format asset export for the MeshForge UAV pipeline."""
 
 import os
 import re
 import shutil
+import tempfile
 import time
+from array import array
 
 import bpy
 from bpy.types import Operator
+from . import export_core
 
 
 _SAFE_NAME_RE = re.compile(r"[^A-Za-z0-9_.-]+")
 _IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".tga", ".tif", ".tiff", ".exr", ".hdr"}
 _PIPELINE_SUFFIX_RE = re.compile(r"(_LOD\d+|_PREP|_FASTDECIMATE|_TRUEQEM|_EDGELENGTH|_QEM_Simplified)$")
+
+
+class ExportInstallRollbackError(RuntimeError):
+    """Raised when staged-file rollback needs manual recovery."""
 
 
 def _safe_name(value, fallback="asset"):
@@ -256,85 +261,188 @@ def _save_generated_image(image, target_path):
             pass
 
 
-def _copy_textures(objects, output_dir, texture_subdir):
-    texture_dir = os.path.join(output_dir, _safe_name(texture_subdir, fallback="Textures"))
+def _restore_image_paths(image_state):
+    for image, filepath, filepath_raw in image_state:
+        try:
+            image.filepath = filepath
+            image.filepath_raw = filepath_raw
+        except Exception:
+            pass
+
+
+def _stage_export_textures(objects, stage_dir, texture_subdir):
+    texture_dir = os.path.join(stage_dir, _safe_name(texture_subdir, fallback="Textures"))
     copied = []
+    image_state = []
     used_targets = set()
-
-    for image in _collect_material_images(objects):
-        os.makedirs(texture_dir, exist_ok=True)
-        target_path = os.path.join(texture_dir, _image_filename(image))
-        stem, ext = os.path.splitext(target_path)
-        counter = 1
-        while os.path.normcase(target_path) in used_targets:
-            target_path = f"{stem}_{counter:02d}{ext}"
-            counter += 1
-        used_targets.add(os.path.normcase(target_path))
-
-        source_path = bpy.path.abspath(image.filepath) if image.filepath else ""
-
-        if source_path and os.path.isfile(source_path):
-            if os.path.abspath(source_path) != os.path.abspath(target_path):
-                shutil.copy2(source_path, target_path)
-        else:
-            _save_generated_image(image, target_path)
-        copied.append(target_path)
-
-    return texture_dir if copied else "", copied
-
-
-def _supported_fbx_kwargs(kwargs):
     try:
-        supported = set(bpy.ops.export_scene.fbx.get_rna_type().properties.keys())
+        for image in _collect_material_images(objects):
+            os.makedirs(texture_dir, exist_ok=True)
+            filename = _image_filename(image)
+            target_path = os.path.join(texture_dir, filename)
+            stem, ext = os.path.splitext(target_path)
+            counter = 1
+            while os.path.normcase(target_path) in used_targets:
+                target_path = f"{stem}_{counter:02d}{ext}"
+                counter += 1
+            used_targets.add(os.path.normcase(target_path))
+
+            source_path = bpy.path.abspath(image.filepath) if image.filepath else ""
+            if source_path and os.path.isfile(source_path):
+                shutil.copy2(source_path, target_path)
+            else:
+                _save_generated_image(image, target_path)
+            if not os.path.isfile(target_path) or os.path.getsize(target_path) == 0:
+                raise RuntimeError(f"A textura '{image.name}' não foi gravada no pacote.")
+
+            image_state.append((image, image.filepath, image.filepath_raw))
+            image.filepath = target_path
+            image.filepath_raw = target_path
+            copied.append(target_path)
     except Exception:
-        return kwargs
-    return {key: value for key, value in kwargs.items() if key in supported}
+        _restore_image_paths(image_state)
+        raise
+    return texture_dir if copied else "", copied, image_state
 
 
-def _fbx_kwargs_for_target(target, filepath, props):
-    if target == "UNREAL":
-        preset = {
-            "axis_forward": "-X",
-            "axis_up": "Z",
-            "apply_scale_options": "FBX_SCALE_NONE",
-        }
-    else:
-        preset = {
-            "axis_forward": "-Z",
-            "axis_up": "Y",
-            "apply_scale_options": "FBX_SCALE_UNITS",
-        }
+def _create_gltf_orm_sidecar(objects, stage_dir, asset_name, texture_subdir):
+    suffixes = {"AO": "_ao", "ROUGHNESS": "_roughness", "METALLIC": "_metallic"}
+    defaults = {"AO": 1.0, "ROUGHNESS": 1.0, "METALLIC": 0.0}
+    candidates = {key: [] for key in suffixes}
+    for image in _collect_material_images(objects):
+        stem = os.path.splitext(image.name)[0].casefold()
+        for map_id, suffix in suffixes.items():
+            if stem.endswith(suffix):
+                candidates[map_id].append(image)
+    if not any(candidates.values()):
+        raise RuntimeError(
+            "O perfil glTF ORM precisa de pelo menos um mapa baked com sufixo _ao, _roughness ou _metallic."
+        )
 
-    kwargs = {
-        "filepath": filepath,
-        "check_existing": False,
-        "filter_glob": "*.fbx",
-        "use_selection": True,
-        "global_scale": props.global_scale,
-        "apply_unit_scale": True,
-        "apply_scale_options": preset["apply_scale_options"],
-        "bake_space_transform": False,
-        "object_types": {"EMPTY", "MESH", "ARMATURE"},
-        "use_mesh_modifiers": props.apply_modifiers,
-        "use_mesh_modifiers_render": props.apply_modifiers,
-        "mesh_smooth_type": "FACE",
-        "use_tspace": props.export_tangents,
-        "use_triangles": props.triangulate,
-        "use_custom_props": props.use_custom_props,
-        "add_leaf_bones": False,
-        "primary_bone_axis": "Y",
-        "secondary_bone_axis": "X",
-        "use_armature_deform_only": True,
-        "bake_anim": False,
-        "path_mode": "AUTO",
-        "embed_textures": False,
-        "batch_mode": "OFF",
-        "use_batch_own_dir": True,
-        "use_metadata": True,
-        "axis_forward": preset["axis_forward"],
-        "axis_up": preset["axis_up"],
+    sources = {}
+    dimensions = []
+    used_defaults = []
+    for map_id, images in candidates.items():
+        if len(images) > 1:
+            names = ", ".join(sorted(image.name for image in images))
+            raise RuntimeError(f"Ha mais de um mapa {map_id} no material: {names}.")
+        if not images:
+            used_defaults.append(map_id)
+            continue
+        image = images[0]
+        if image.size[0] <= 0 or image.size[1] <= 0 or not image.has_data:
+            raise RuntimeError(f"O mapa {map_id} ({image.name}) nao tem pixels carregados.")
+        color_space = getattr(image.colorspace_settings, "name", "")
+        if color_space not in {"Non-Color", "Raw"}:
+            raise RuntimeError(
+                f"O mapa {image.name} precisa usar Non-Color ou Raw; encontrado: {color_space or 'desconhecido'}."
+            )
+        width, height = int(image.size[0]), int(image.size[1])
+        pixels = array("f", [0.0]) * (width * height * 4)
+        image.pixels.foreach_get(pixels)
+        sources[map_id] = (width, height, pixels)
+        dimensions.append((width, height))
+
+    source_width = max((item[0] for item in dimensions), default=1)
+    source_height = max((item[1] for item in dimensions), default=1)
+    max_pixels = 4_194_304
+    scale = min(1.0, (max_pixels / float(source_width * source_height)) ** 0.5)
+    width = max(1, int(round(source_width * scale)))
+    height = max(1, int(round(source_height * scale)))
+    output_pixels = array("f", [0.0]) * (width * height * 4)
+
+    for y in range(height):
+        for x in range(width):
+            out_index = (y * width + x) * 4
+            for channel, map_id in enumerate(("AO", "ROUGHNESS", "METALLIC")):
+                source = sources.get(map_id)
+                if source is None:
+                    value = defaults[map_id]
+                else:
+                    source_width, source_height, pixels = source
+                    source_x = min(source_width - 1, x * source_width // width)
+                    source_y = min(source_height - 1, y * source_height // height)
+                    value = pixels[(source_y * source_width + source_x) * 4]
+                output_pixels[out_index + channel] = min(1.0, max(0.0, value))
+            output_pixels[out_index + 3] = 1.0
+
+    texture_dir = os.path.join(stage_dir, _safe_name(texture_subdir, fallback="Textures"))
+    os.makedirs(texture_dir, exist_ok=True)
+    output_path = os.path.join(texture_dir, _safe_name(asset_name) + "_orm.png")
+    image = bpy.data.images.new(
+        name=_safe_name(asset_name) + "_ORM",
+        width=width,
+        height=height,
+        alpha=True,
+        float_buffer=False,
+    )
+    try:
+        image.colorspace_settings.name = "Non-Color"
+        image.pixels.foreach_set(output_pixels)
+        image.filepath_raw = output_path
+        image.file_format = "PNG"
+        image.save()
+    finally:
+        bpy.data.images.remove(image)
+    if not os.path.isfile(output_path) or os.path.getsize(output_path) == 0:
+        raise RuntimeError("Nao foi possivel gravar o mapa ORM.")
+
+    profile = {
+        "name": "glTF ORM sidecar",
+        "channels": {"R": "AO", "G": "Roughness", "B": "Metallic", "A": "1.0"},
+        "colorspace": "Non-Color",
+        "resampling": "nearest",
+        "size": [width, height],
+        "defaulted_channels": used_defaults,
+        "material_nodes_rewired": False,
     }
-    return _supported_fbx_kwargs(kwargs)
+    return output_path, profile
+
+
+def _install_staged_files(stage_dir, output_dir):
+    staged_files = []
+    for root, _dirs, filenames in os.walk(stage_dir):
+        for filename in filenames:
+            source_path = os.path.join(root, filename)
+            relative_path = os.path.relpath(source_path, stage_dir)
+            if relative_path.startswith(".backup" + os.sep):
+                continue
+            staged_files.append((source_path, relative_path))
+
+    backup_root = os.path.join(stage_dir, ".backup")
+    backups = []
+    installed = []
+    try:
+        for source_path, relative_path in staged_files:
+            destination = os.path.join(output_dir, relative_path)
+            os.makedirs(os.path.dirname(destination), exist_ok=True)
+            if os.path.exists(destination):
+                backup = os.path.join(backup_root, relative_path)
+                os.makedirs(os.path.dirname(backup), exist_ok=True)
+                os.replace(destination, backup)
+                backups.append((backup, destination))
+            os.replace(source_path, destination)
+            installed.append(destination)
+    except Exception as install_error:
+        rollback_errors = []
+        for destination in reversed(installed):
+            try:
+                os.remove(destination)
+            except OSError as exc:
+                rollback_errors.append(f"{destination}: {exc}")
+        for backup, destination in reversed(backups):
+            try:
+                os.makedirs(os.path.dirname(destination), exist_ok=True)
+                os.replace(backup, destination)
+            except OSError as exc:
+                rollback_errors.append(f"{destination}: {exc} (backup: {backup})")
+        if rollback_errors:
+            details = "\n".join(rollback_errors)
+            raise ExportInstallRollbackError(
+                f"A exportacao falhou e o rollback nao restaurou todos os arquivos. "
+                f"Os backups foram mantidos em '{backup_root}'.\n{details}"
+            ) from install_error
+        raise
 
 
 def _stash_context(context):
@@ -368,11 +476,11 @@ def _restore_context(context, state):
 
 
 class UAV_OT_export_engine_asset(Operator):
-    """Export the processed asset using Unity or Unreal FBX conventions."""
+    """Export the processed asset through an available Blender file exporter."""
 
     bl_idname = "uav.export_engine_asset"
     bl_label = "Export Engine Asset"
-    bl_description = "Export the active, selected, or generated LOD asset as an engine-ready FBX package"
+    bl_description = "Export active, selected, or generated LOD assets as FBX, glTF, GLB, or OBJ packages"
     bl_options = {"REGISTER", "UNDO"}
 
     @classmethod
@@ -385,12 +493,26 @@ class UAV_OT_export_engine_asset(Operator):
             errors.append("Nenhum objeto valido encontrado para exportacao.")
         if not output_dir:
             errors.append("Diretorio de saida invalido.")
+        if props.export_format not in export_core.FORMAT_EXTENSIONS:
+            errors.append(f"Formato de exportacao desconhecido: {props.export_format}.")
+        elif not export_core.export_format_available(bpy, props.export_format):
+            errors.append(
+                f"O exportador {props.export_format} nao esta ativo nesta instalacao do Blender."
+            )
+        if props.texture_profile != "NONE":
+            if props.texture_profile != "GLTF_ORM":
+                errors.append(f"Perfil de textura desconhecido: {props.texture_profile}.")
+            elif props.export_format not in {"GLTF", "GLB"}:
+                errors.append("O perfil glTF ORM requer exportacao glTF ou GLB.")
+            elif not props.include_textures:
+                errors.append("O perfil glTF ORM requer Copy Material Textures ativo.")
         mesh_count = sum(1 for obj in objects if obj.type == "MESH")
         if mesh_count == 0:
             errors.append("A exportacao precisa conter pelo menos uma malha.")
-        for obj in objects:
-            if obj.type == "MESH" and obj.data.uv_layers.active is None:
-                errors.append(f"'{obj.name}' nao possui UV map ativo.")
+        if props.export_tangents and props.export_format in {"FBX", "GLTF", "GLB"}:
+            for obj in objects:
+                if obj.type == "MESH" and obj.data.uv_layers.active is None:
+                    errors.append(f"'{obj.name}' precisa de UV map ativo para exportar tangentes.")
         return errors
 
     def execute(self, context):
@@ -406,8 +528,13 @@ class UAV_OT_export_engine_asset(Operator):
         objects = _collect_export_objects(context, props)
         output_dir = _resolve_output_dir(props)
         asset_name = _default_asset_name(context, props, objects)
-        filepath = os.path.join(output_dir, asset_name + ".fbx")
+        extension = export_core.FORMAT_EXTENSIONS.get(props.export_format, "")
+        filepath = os.path.join(output_dir, asset_name + extension)
         material_state = None
+        image_state = []
+        stage_dir = ""
+        preserve_stage = False
+        texture_profile_data = None
 
         errors = self._validate(props, objects, output_dir)
         if errors:
@@ -417,6 +544,8 @@ class UAV_OT_export_engine_asset(Operator):
 
         try:
             os.makedirs(output_dir, exist_ok=True)
+            stage_dir = tempfile.mkdtemp(prefix=".meshforge_export_", dir=output_dir)
+            staged_filepath = os.path.join(stage_dir, asset_name + extension)
             if context.object is not None and context.object.mode != "OBJECT":
                 bpy.ops.object.mode_set(mode="OBJECT")
 
@@ -431,31 +560,85 @@ class UAV_OT_export_engine_asset(Operator):
             texture_dir = ""
             copied_textures = []
             if props.include_textures:
-                texture_dir, copied_textures = _copy_textures(objects, output_dir, props.texture_subdir)
+                texture_dir, copied_textures, image_state = _stage_export_textures(
+                    objects, stage_dir, props.texture_subdir
+                )
+            if props.texture_profile == "GLTF_ORM":
+                orm_path, texture_profile_data = _create_gltf_orm_sidecar(
+                    objects, stage_dir, asset_name, props.texture_subdir
+                )
+                copied_textures.append(orm_path)
 
-            kwargs = _fbx_kwargs_for_target(props.target_engine, filepath, props)
-            bpy.ops.export_scene.fbx(**kwargs)
+            operator, kwargs, _rna_properties, _operator_path = export_core.build_operator_call(
+                bpy, props, staged_filepath
+            )
+            result = operator(**kwargs)
+            if "FINISHED" not in set(result or ()):
+                raise RuntimeError(f"O exportador terminou com o estado {result}.")
+            if not os.path.isfile(staged_filepath) or os.path.getsize(staged_filepath) == 0:
+                raise RuntimeError("O exportador nao criou o arquivo principal esperado.")
+
+            references = export_core.validate_export_references(
+                props.export_format, staged_filepath
+            )
+            staged_files = []
+            for root, _dirs, filenames in os.walk(stage_dir):
+                for filename in filenames:
+                    candidate = os.path.join(root, filename)
+                    if os.path.commonpath((os.path.abspath(stage_dir), os.path.abspath(candidate))) == os.path.abspath(stage_dir):
+                        staged_files.append(candidate)
+            file_records = [
+                export_core.file_record(candidate, stage_dir)
+                for candidate in sorted(staged_files)
+            ]
+            staged_manifest = os.path.join(stage_dir, asset_name + ".manifest.json")
+            export_core.write_package_manifest(
+                staged_manifest,
+                props.export_format,
+                props.target_engine,
+                objects,
+                file_records,
+                references,
+                texture_profile_data,
+            )
+
+            _restore_image_paths(image_state)
+            image_state = []
+            _install_staged_files(stage_dir, output_dir)
 
             props.last_export_ok = True
             props.last_export_path = filepath
-            props.last_texture_dir = texture_dir
+            props.last_texture_dir = (
+                os.path.join(output_dir, _safe_name(props.texture_subdir, fallback="Textures"))
+                if copied_textures else ""
+            )
             props.last_object_count = len(objects)
             props.last_export_time = time.perf_counter() - start_time
 
             self.report(
                 {"INFO"},
                 (
-                    f"Exportado {asset_name}.fbx para {props.target_engine} "
-                    f"({len(objects)} objeto(s), {len(copied_textures)} textura(s))"
+                    f"Exportado {asset_name}{extension} para {props.target_engine} "
+                    f"({len(objects)} objeto(s), {len(copied_textures)} textura(s), "
+                    f"{len(references)} referencia(s) verificada(s))"
                 ),
             )
             return {"FINISHED"}
+        except ExportInstallRollbackError as exc:
+            preserve_stage = True
+            self.report({"ERROR"}, str(exc))
+            import traceback
+            traceback.print_exc()
+            return {"CANCELLED"}
         except Exception as exc:
             self.report({"ERROR"}, f"Exportacao falhou: {exc}")
             import traceback
             traceback.print_exc()
             return {"CANCELLED"}
         finally:
+            _restore_image_paths(image_state)
             if material_state is not None:
                 _restore_material_state(material_state)
             _restore_context(context, state)
+            if stage_dir and os.path.isdir(stage_dir) and not preserve_stage:
+                shutil.rmtree(stage_dir, ignore_errors=True)

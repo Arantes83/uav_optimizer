@@ -56,7 +56,8 @@ The current supported panel flow is:
 - Bake Albedo, AO, Normal, Roughness, Metallic, Emission, or full PBR map sets to PNG
 - Reconnect baked maps automatically into Blender material node graphs
 - Generate LOD0 as a real source copy, then build progressive LOD meshes in a dedicated collection
-- Export active, selected, or generated LOD assets as FBX packages for Unreal Engine or Unity
+- Export active, selected, or generated LOD assets as FBX, glTF, GLB, or OBJ packages for Unreal, Unity, Godot, or generic interchange
+- Optionally create a documented glTF ORM sidecar from baked AO, Roughness, and Metallic maps without changing source textures
 
 See [Adaptive and Hybrid Seams](Documentation/ADAPTIVE_SEAMS.md) for algorithm details, controls, limits, and test results.
 
@@ -90,7 +91,7 @@ Optional but supported:
 
 External requirements:
 
-- Enough disk space for baked textures, generated LOD meshes, and exported FBX packages
+- Enough disk space for baked textures, generated LOD meshes, and exported asset packages
 - Windows is recommended for the QuadWild and native C++ packing paths currently present in this repository
 
 ## Installation
@@ -131,7 +132,8 @@ Blender scene
 |   `-- <Object>_LODn
 Selected output folder
 |-- baked PNG texture maps
-|-- exported FBX package
+|-- exported FBX, glTF, GLB, or OBJ package
+|-- package manifest with file checksums
 `-- copied texture references
 ```
 
@@ -140,8 +142,9 @@ Folder and data summary:
 - `<Object>_LOD`: generated LOD collection when the LOD stage runs
 - `<Object>_LOD0`: real copy of the original source mesh
 - `baked PNG texture maps`: outputs from the Texture Baking stage
-- `exported FBX package`: output from the Engine Export stage
-- `copied texture references`: optional texture copy folder for FBX export packages
+- `exported asset package`: output from the Engine Export stage, when the selected Blender exporter is available
+- `package manifest`: object list, files, hashes, and validated local texture or buffer references
+- `copied texture references`: optional texture folder for the selected export format
 
 ## Native C++ Packer
 
@@ -249,6 +252,7 @@ uav_optimizer/
 - Mesh diagnosis and safe repair: [Documentation/MESH_DIAGNOSTICS.md](Documentation/MESH_DIAGNOSTICS.md)
 - Adaptive Seams: [Documentation/ADAPTIVE_SEAMS.md](Documentation/ADAPTIVE_SEAMS.md)
 - UV packing backends: [Documentation/UV_PACKING.md](Documentation/UV_PACKING.md)
+- Multi-engine export: [Documentation/ENGINE_EXPORT.md](Documentation/ENGINE_EXPORT.md)
 - AutoRemesher: [Documentation/AUTOREMESHER.md](Documentation/AUTOREMESHER.md)
 
 ## Development
