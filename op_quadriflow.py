@@ -1,4 +1,5 @@
 import bpy
+from bpy.props import IntProperty
 from bpy.types import Operator
 
 try:
@@ -97,6 +98,15 @@ class UAV_OT_quadriflow(Operator):
     bl_description = "Executes native QuadriFlow to generate an all-quad mesh inside a new collection. Ideal for organic terrain"
     
     bl_options = {'REGISTER', 'UNDO'}
+
+    target_quads_override: IntProperty(
+        name="Target Quads Override",
+        description="Internal target used by the adaptive retopology controller; zero uses the panel setting",
+        default=0,
+        min=0,
+        max=10000000,
+        options={'HIDDEN', 'SKIP_SAVE'},
+    )
     
     @classmethod
     def poll(cls, context):
@@ -150,7 +160,7 @@ class UAV_OT_quadriflow(Operator):
 
             before_faces = len(new_obj.data.polygons)
             before_vertices = len(new_obj.data.vertices)
-            target_quads = _resolve_target_faces(
+            target_quads = int(self.target_quads_override) if self.target_quads_override > 0 else _resolve_target_faces(
                 props,
                 current_vertices=before_vertices,
                 current_tris=_triangle_equivalent_count(new_obj.data),

@@ -65,7 +65,7 @@ if "bpy" in locals():
     import importlib
     from . import (
         addon_images, properties, autoremesher_core, autoremesher_runtime,
-        qem_core, uv_utils, mesh_health, mesh_diagnostics, mesh_quality, uvpm_bridge, uvpm_addon, op_preprocess, op_mesh_quality, op_qem, op_quadriflow, op_quadwild, op_autoremesher,
+        qem_core, uv_utils, mesh_health, mesh_diagnostics, mesh_quality, retopo_adapters, adaptive_retopology, uvpm_bridge, uvpm_addon, op_preprocess, op_mesh_quality, op_qem, op_quadriflow, op_quadwild, op_autoremesher, op_adaptive_retopology,
         op_shrinkwrap, op_voxel, adaptive_seams_core, op_seam, op_adaptive_seams,
         op_uv, op_packing, op_bake, op_lod, export_core, op_export, ui,
     )
@@ -78,6 +78,8 @@ if "bpy" in locals():
     importlib.reload(mesh_health)
     importlib.reload(mesh_diagnostics)
     importlib.reload(mesh_quality)
+    importlib.reload(retopo_adapters)
+    importlib.reload(adaptive_retopology)
     importlib.reload(uvpm_bridge)
     importlib.reload(uvpm_addon)
     importlib.reload(op_preprocess)
@@ -86,6 +88,7 @@ if "bpy" in locals():
     importlib.reload(op_quadriflow)
     importlib.reload(op_quadwild)
     importlib.reload(op_autoremesher)
+    importlib.reload(op_adaptive_retopology)
     importlib.reload(op_shrinkwrap)
     importlib.reload(op_voxel)
     importlib.reload(adaptive_seams_core)
@@ -109,7 +112,7 @@ from .properties import (
     UAVAutoRemesherProperties, UAVAutoRemesherPreferences,
     UAVUVStandardMethodsProperties,
     UAVUVPackProperties, UAVBakeProperties, UAVLODProperties,
-    UAVMeshQualityProperties,
+    UAVMeshQualityProperties, UAVAdaptiveRetopologyProperties,
     UAVExportProperties,
 )
 from .op_uv  import (
@@ -123,6 +126,7 @@ from .op_export import UAV_OT_export_engine_asset
 from .ui import UAV_PT_main_panel
 from .op_preprocess import UAV_OT_preprocess
 from .op_mesh_quality import UAV_OT_analyze_mesh_quality, UAV_OT_export_mesh_quality
+from .op_adaptive_retopology import UAV_OT_adaptive_retopology
 from .mesh_diagnostics import (
     UAV_OT_mesh_diagnose,
     UAV_OT_mesh_diagnostics_clear,
@@ -159,6 +163,7 @@ classes = (
     UAVLODProperties,
     UAVExportProperties,
     UAVMeshQualityProperties,
+    UAVAdaptiveRetopologyProperties,
 
     # UI
     UAV_PT_main_panel,
@@ -167,6 +172,7 @@ classes = (
     UAV_OT_preprocess,
     UAV_OT_analyze_mesh_quality,
     UAV_OT_export_mesh_quality,
+    UAV_OT_adaptive_retopology,
     UAV_OT_mesh_diagnose,
     UAV_OT_mesh_diagnostics_clear,
     UAV_OT_select_diagnostic_category,
@@ -215,6 +221,7 @@ SCENE_PROPS = (
     ("uav_lod_props", UAVLODProperties),
     ("uav_export_props", UAVExportProperties),
     ("uav_quality_props", UAVMeshQualityProperties),
+    ("uav_retopo_props", UAVAdaptiveRetopologyProperties),
     ("uav_std_uv_props", UAVUVStandardMethodsProperties),
 )
 

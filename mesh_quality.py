@@ -619,6 +619,16 @@ def _compare_surfaces(obj, reference_obj, depsgraph, sample_limit):
         }
 
 
+def compare_mesh_surfaces(context, source_obj, reference_obj, sample_limit=512):
+    """Compare evaluated surfaces with bounded deterministic samples in both directions."""
+    return _compare_surfaces(
+        source_obj,
+        reference_obj,
+        context.evaluated_depsgraph_get(),
+        sample_limit,
+    )
+
+
 def _profile_score(report, profile):
     if profile not in SCORE_PROFILES:
         return {"profile": "NONE", "overall": None, "category_scores": {}, "targets": {}, "formula_version": FORMULA_VERSION}

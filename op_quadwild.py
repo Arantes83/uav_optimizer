@@ -17,6 +17,7 @@ import math
 import bpy
 import bmesh
 import mathutils
+from bpy.props import IntProperty
 from bpy.types import Operator
 
 from .quadwild_lib import Quadwild, QWException
@@ -50,6 +51,15 @@ class UAV_OT_quadwild(Operator):
         "(ILP + cross-field tracing). Best for architecture and sharp terrain features"
     )
     bl_options = {'REGISTER', 'UNDO'}
+
+    target_tri_equivalent_override: IntProperty(
+        name="Target Triangle-Equivalent Override",
+        description="Internal target used by the adaptive retopology controller; zero uses the panel settings",
+        default=0,
+        min=0,
+        max=20000000,
+        options={'HIDDEN', 'SKIP_SAVE'},
+    )
 
     @classmethod
     def poll(cls, context):
@@ -171,7 +181,11 @@ class UAV_OT_quadwild(Operator):
                     quad_method='SHORT_EDGE', ngon_method='BEAUTY'
                 )
 
-                target_info = self._resolve_target_info(bm, qw_props)
+                target_info = self._resolve_target_info(
+                    bm,
+                    qw_props,
+                    target_triangles_override=self.target_tri_equivalent_override,
+                )
 
                 # -- Export OBJ ---------------------------------------
                 exporter.export_mesh(bm, mesh_filepath)
@@ -204,7 +218,11 @@ class UAV_OT_quadwild(Operator):
             # 4. Quadrangulate (always runs - also when use_cache=True)
             # ----------------------------------------------------------
             if target_info is None:
-                target_info = self._resolve_cached_target_info(obj, qw_props)
+                target_info = self._resolve_cached_target_info(
+                    obj,
+                    qw_props,
+                    target_triangles_override=self.target_tri_equivalent_override,
+                )
 
             scale_fact = target_info["scale_fact"] if target_info else qw_props.scale_fact
             self.report({'INFO'}, "QuadWild: quadrangulating (ILP)… this may take a while.")
@@ -289,7 +307,7 @@ class UAV_OT_quadwild(Operator):
 
         return {'FINISHED'}
 
-    def _resolve_target_info(self, bm, qw_props):
+    def _resolve_target_info(self, bm, qw_props, target_triangles_override=0):
         bm.verts.ensure_lookup_table()
         current_vertices = len(bm.verts)
         current_tris = sum(max(1, len(face.verts) - 2) for face in bm.faces)
@@ -300,9 +318,10 @@ class UAV_OT_quadwild(Operator):
             current_tris=current_tris,
             total_area_m2=total_area_m2,
             cache_warning=False,
+            target_triangles_override=target_triangles_override,
         )
 
-    def _resolve_cached_target_info(self, obj, qw_props):
+    def _resolve_cached_target_info(self, obj, qw_props, target_triangles_override=0):
         mesh = obj.data
         current_vertices = len(mesh.vertices)
         current_tris = _triangle_equivalent_count(mesh)
@@ -313,6 +332,7 @@ class UAV_OT_quadwild(Operator):
             current_tris=current_tris,
             total_area_m2=total_area_m2,
             cache_warning=True,
+            target_triangles_override=target_triangles_override,
         )
         self.report(
             {'WARNING'},
@@ -321,12 +341,26 @@ class UAV_OT_quadwild(Operator):
         )
         return info
 
-    def _build_target_info(self, qw_props, current_vertices, current_tris, total_area_m2, cache_warning):
+    def _build_target_info(
+        self,
+        qw_props,
+        current_vertices,
+        current_tris,
+        total_area_m2,
+        cache_warning,
+        target_triangles_override=0,
+    ):
         current_vertices = max(1, int(current_vertices))
         current_tris = max(1, int(current_tris))
         mode = qw_props.target_mode
 
-        if mode == 'VERTEX_COUNT':
+        if int(target_triangles_override) > 0:
+            requested_value = int(target_triangles_override)
+            target_tris = requested_value
+            metric_name = "tri-equivalent"
+            target_metric = requested_value
+            mode = "ADAPTIVE_TRIANGLE_TARGET"
+        elif mode == 'VERTEX_COUNT':
             requested_value = int(max(4, qw_props.target_vertex_count))
             target_tris = requested_value * 2
             metric_name = "vertices"
