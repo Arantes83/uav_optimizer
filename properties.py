@@ -190,6 +190,62 @@ class UAVOptimizerProperties(PropertyGroup):
         description="Write topology analysis results as custom properties on the generated _PREP object",
         default=True,
     )
+    pre_diagnostic_duplicate_distance: FloatProperty(
+        name="Duplicate Distance",
+        description="Maximum local-space distance used to find coincident vertices and duplicate faces",
+        default=0.000001,
+        min=0.0,
+        max=1.0,
+        precision=6,
+    )
+    pre_diagnostic_check_intersections: BoolProperty(
+        name="Check Self-Intersections",
+        description="Run an optional BVH surface-intersection check. Large meshes may skip this check at the configured face limit",
+        default=False,
+    )
+    pre_diagnostic_intersection_face_limit: IntProperty(
+        name="Intersection Face Limit",
+        description="Skip the optional self-intersection check when the mesh has more faces than this limit",
+        default=100000,
+        min=100,
+        max=2000000,
+    )
+    pre_diagnostic_category: EnumProperty(
+        name="Overlay Category",
+        description="Choose which diagnosed elements to display and select",
+        items=[
+            ('ALL', "All Categories", "Display all findings with different colors"),
+            ('BOUNDARY_EDGES', "Open Boundaries", "Legitimate one-face edges; not automatically repaired"),
+            ('NON_MANIFOLD_EDGES', "Non-Manifold Edges", "Edges shared by more than two faces"),
+            ('NON_MANIFOLD_VERTICES', "Non-Manifold Vertices", "Vertices with disconnected or invalid face fans"),
+            ('DEGENERATE_FACES', "Degenerate Faces", "Faces with zero or near-zero area"),
+            ('ZERO_LENGTH_EDGES', "Zero-Length Edges", "Edges shorter than the diagnostic threshold"),
+            ('DUPLICATE_VERTICES', "Duplicate Vertices", "Vertices within the configured distance"),
+            ('DUPLICATE_FACES', "Duplicate Faces", "Faces with the same geometric vertex set"),
+            ('INCONSISTENT_NORMALS', "Inconsistent Winding", "Adjacent faces traversing a shared edge in the same direction"),
+            ('LOOSE_GEOMETRY', "Loose Geometry", "Vertices and edges that are not part of a face surface"),
+            ('DISCONNECTED_COMPONENTS', "Disconnected Components", "Face components other than the largest connected component"),
+            ('SMALL_COMPONENTS', "Small Components", "Face components below the current diagnostic threshold"),
+            ('SELF_INTERSECTIONS', "Self-Intersections", "BVH intersection results when that check was requested"),
+        ],
+        default='ALL',
+    )
+    pre_diagnostic_stale: BoolProperty(
+        name="Diagnosis Stale",
+        description="The mesh changed after the last diagnosis and must be analyzed again",
+        default=False,
+        options={'HIDDEN'},
+    )
+    pre_repair_dissolve_zero_length: BoolProperty(
+        name="Dissolve Zero-Length Edges",
+        description="Dissolve zero-length edges on the generated repair copy",
+        default=True,
+    )
+    pre_repair_remove_duplicate_faces: BoolProperty(
+        name="Remove Duplicate Faces",
+        description="Remove repeated faces after vertex welding on the generated repair copy",
+        default=True,
+    )
     pre_last_report_title: StringProperty(
         name="Last Preprocess Report Title",
         description="UI title for the last preprocess or diagnose report",

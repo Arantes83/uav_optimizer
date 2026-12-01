@@ -168,6 +168,8 @@ class UAV_OT_preprocess(Operator):
                     new_obj["uav_repair_removed_loose_vertices"] = repair_result.removed_loose_vertices
                     new_obj["uav_repair_removed_loose_edges"] = repair_result.removed_loose_edges
                     new_obj["uav_repair_removed_degenerate_faces"] = repair_result.removed_degenerate_faces
+                    new_obj["uav_repair_removed_duplicate_faces"] = repair_result.removed_duplicate_faces
+                    new_obj["uav_repair_dissolved_zero_length_edges"] = repair_result.dissolved_zero_length_edges
                     new_obj["uav_repair_removed_small_components"] = repair_result.removed_small_components
                     new_obj["uav_repair_filled_holes"] = repair_result.filled_holes
                     new_obj["uav_repair_recalculated_normals"] = repair_result.recalculated_normals
