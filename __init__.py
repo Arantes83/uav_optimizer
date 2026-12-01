@@ -65,7 +65,7 @@ if "bpy" in locals():
     import importlib
     from . import (
         addon_images, properties, autoremesher_core, autoremesher_runtime,
-        qem_core, uv_utils, mesh_health, uvpm_bridge, uvpm_addon, op_preprocess, op_qem, op_quadriflow, op_quadwild, op_autoremesher,
+        qem_core, uv_utils, mesh_health, mesh_diagnostics, uvpm_bridge, uvpm_addon, op_preprocess, op_qem, op_quadriflow, op_quadwild, op_autoremesher,
         op_shrinkwrap, op_voxel, adaptive_seams_core, op_seam, op_adaptive_seams,
         op_uv, op_packing, op_bake, op_lod, op_export, ui,
     )
@@ -76,6 +76,7 @@ if "bpy" in locals():
     importlib.reload(qem_core)
     importlib.reload(uv_utils)
     importlib.reload(mesh_health)
+    importlib.reload(mesh_diagnostics)
     importlib.reload(uvpm_bridge)
     importlib.reload(uvpm_addon)
     importlib.reload(op_preprocess)
@@ -97,6 +98,7 @@ if "bpy" in locals():
 
 from . import uv_utils
 from . import addon_images
+from . import mesh_diagnostics
 
 from .properties import (
     UAVOptimizerProperties, UAVQuadWildProperties,
@@ -115,6 +117,13 @@ from .op_lod  import UAV_OT_generate_lods, UAV_OT_lod_preview
 from .op_export import UAV_OT_export_engine_asset
 from .ui import UAV_PT_main_panel
 from .op_preprocess import UAV_OT_preprocess
+from .mesh_diagnostics import (
+    UAV_OT_mesh_diagnose,
+    UAV_OT_mesh_diagnostics_clear,
+    UAV_OT_select_diagnostic_category,
+    UAV_OT_focus_diagnostic_selection,
+    UAV_OT_repair_diagnostics_on_copy,
+)
 from .op_qem        import UAV_OT_qem_simplify
 from .op_quadriflow import UAV_OT_quadriflow
 from .op_quadwild   import UAV_OT_quadwild
@@ -146,6 +155,11 @@ classes = (
 
     # Pre-Processing
     UAV_OT_preprocess,
+    UAV_OT_mesh_diagnose,
+    UAV_OT_mesh_diagnostics_clear,
+    UAV_OT_select_diagnostic_category,
+    UAV_OT_focus_diagnostic_selection,
+    UAV_OT_repair_diagnostics_on_copy,
 
     # Retopology
     UAV_OT_qem_simplify,
@@ -249,9 +263,11 @@ def register():
 
     for name, prop_type in SCENE_PROPS:
         _safe_register_scene_prop(name, prop_type)
+    mesh_diagnostics.register_handlers()
 
 
 def unregister():
+    mesh_diagnostics.unregister_handlers()
     for name, _prop_type in reversed(SCENE_PROPS):
         _safe_unregister_scene_prop(name)
 

@@ -130,6 +130,8 @@ class UAV_PT_main_panel(Panel):
             if props.pre_topology_enable:
                 topo_col.prop(props, "pre_repair_mode", text="Repair Mode")
                 topo_col.prop(props, "pre_delete_loose_geometry", text="Delete Loose Geometry")
+                topo_col.prop(props, "pre_repair_dissolve_zero_length", text="Dissolve Zero-Length Edges")
+                topo_col.prop(props, "pre_repair_remove_duplicate_faces", text="Remove Duplicate Faces")
                 topo_col.prop(props, "pre_recalculate_normals", text="Recalculate Normals")
                 topo_col.prop(props, "pre_remove_small_components", text="Remove Small Components")
                 if props.pre_remove_small_components:
@@ -139,6 +141,24 @@ class UAV_PT_main_panel(Panel):
                     topo_col.prop(props, "pre_fill_hole_max_edges", text="Max Hole Edges")
                 topo_col.prop(props, "pre_warn_if_not_watertight", text="Warn If Not Watertight")
                 topo_col.prop(props, "pre_store_health_report", text="Store Health Report")
+
+            diagnosis = box.box()
+            diagnosis.label(text="Visual Diagnosis and Safe Repair", icon='OVERLAY')
+            row = diagnosis.row(align=True)
+            row.operator("uav.mesh_diagnose", icon='VIEWZOOM', text="Diagnose and Show")
+            row.operator("uav.mesh_diagnostics_clear", icon='X', text="Clear Markers")
+            diagnosis.prop(props, "pre_diagnostic_category", text="Viewport Category")
+            row = diagnosis.row(align=True)
+            row.operator("uav.select_diagnostic_category", icon='RESTRICT_SELECT_OFF', text="Select")
+            row.operator("uav.focus_diagnostic_selection", icon='ZOOM_SELECTED', text="Focus")
+            diagnosis.operator("uav.repair_diagnostics_on_copy", icon='MODIFIER', text="Repair on Copy")
+            diagnosis.prop(props, "pre_diagnostic_duplicate_distance", text="Duplicate Distance")
+            diagnosis.prop(props, "pre_diagnostic_check_intersections", text="Check Self-Intersections")
+            if props.pre_diagnostic_check_intersections:
+                diagnosis.prop(props, "pre_diagnostic_intersection_face_limit", text="Face Limit")
+            if props.pre_diagnostic_stale:
+                diagnosis.label(text="Mesh changed. Run diagnosis again.", icon='ERROR')
+
             box.operator("uav.preprocess", icon='PLAY', text="Run Pre-Processing")
             if props.pre_last_report_body.strip():
                 report_box = box.box()
