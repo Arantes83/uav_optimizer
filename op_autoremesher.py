@@ -7,7 +7,7 @@ import time
 
 import bpy
 import numpy as np
-from bpy.props import StringProperty
+from bpy.props import FloatProperty, IntProperty, StringProperty
 from bpy.types import Operator
 
 try:
@@ -21,6 +21,7 @@ except ImportError:
 EXPORT_VERTICES_PER_TICK = 25000
 EXPORT_FACES_PER_TICK = 25000
 DEGENERATE_AREA_EPSILON = 1.0e-12
+_ACTIVE_AUTO_OPERATORS = []
 
 
 def _numpy_matrix(matrix):
@@ -167,7 +168,11 @@ def _restore_selection(context, state, source_obj):
     active = bpy.data.objects.get(state.get("active_name", ""))
     if active is not None:
         context.view_layer.objects.active = active
-    if source_obj is not None and source_obj.name in bpy.data.objects:
+    try:
+        source_is_valid = source_obj is not None and source_obj.name in bpy.data.objects
+    except ReferenceError:
+        source_is_valid = False
+    if source_is_valid:
         source_obj.hide_set(state.get("source_hidden", False))
         for key, (was_present, value) in state.get("source_metadata", {}).items():
             if was_present:
@@ -205,7 +210,15 @@ def _source_bake_reference(source_obj):
     return source_obj
 
 
-def _create_job(context, source_obj, props):
+def _create_job(
+    context,
+    source_obj,
+    props,
+    *,
+    target_quads_override=0,
+    adaptivity_override=-1.0,
+    maximum_seconds_override=0,
+):
     runtime_status = autoremesher_runtime.resolve_runtime(context)
     if runtime_status.executable is None:
         raise RuntimeError(runtime_status.message)
@@ -220,13 +233,27 @@ def _create_job(context, source_obj, props):
 
     scale_length = max(1.0e-12, float(context.scene.unit_settings.scale_length))
     surface_area_m2 = evaluated["surface_area_bu2"] * scale_length * scale_length
-    target_quads = autoremesher_core.resolve_target_quads(
-        mode=props.target_mode,
-        current_triangle_equivalent=evaluated["triangle_equivalent_count"],
-        surface_area_m2=surface_area_m2,
-        target_quad_count=props.target_quad_count,
-        target_ratio=props.target_ratio,
-        target_density=props.target_density,
+    target_quads = (
+        int(target_quads_override)
+        if int(target_quads_override) > 0
+        else autoremesher_core.resolve_target_quads(
+            mode=props.target_mode,
+            current_triangle_equivalent=evaluated["triangle_equivalent_count"],
+            surface_area_m2=surface_area_m2,
+            target_quad_count=props.target_quad_count,
+            target_ratio=props.target_ratio,
+            target_density=props.target_density,
+        )
+    )
+    adaptivity = (
+        float(adaptivity_override)
+        if float(adaptivity_override) >= 0.0
+        else float(props.adaptive_density)
+    )
+    maximum_seconds = (
+        int(maximum_seconds_override)
+        if int(maximum_seconds_override) > 0
+        else int(props.max_processing_seconds)
     )
 
     try:
@@ -262,7 +289,7 @@ def _create_job(context, source_obj, props):
         },
         "runtime": runtime_status,
         "settings": {
-            "target_mode": props.target_mode,
+            "target_mode": "QUAD_COUNT" if int(target_quads_override) > 0 else props.target_mode,
             "target_quads": target_quads,
             "target_ratio": float(props.target_ratio),
             "target_density_quads_per_m2": float(props.target_density),
@@ -270,9 +297,9 @@ def _create_job(context, source_obj, props):
             "edge_scaling": float(props.edge_scaling),
             "sharp_edge_degrees": float(props.sharp_edge_degrees),
             "smooth_normal_degrees": float(props.smooth_normal_degrees),
-            "adaptivity": float(props.adaptive_density),
+            "adaptivity": adaptivity,
             "anisotropy": float(props.anisotropy),
-            "max_processing_seconds": int(props.max_processing_seconds),
+            "max_processing_seconds": maximum_seconds,
         },
         "temp_dir": temp_dir,
         "input_path": input_path,
@@ -508,6 +535,7 @@ def _publish_result(context, props, job, output_obj, cli_report, cli_summary):
     props.last_metrics_json = metrics_json
     props.last_cli_report = cli_report[-60000:]
     props.last_run_ok = True
+    props.last_run_state = 'SUCCEEDED'
     props.last_object_name = output_obj.name
     props.last_log_path = str(job["log_path"])
     props.last_processing_seconds = processing_seconds
@@ -550,8 +578,9 @@ def _publish_result(context, props, job, output_obj, cli_report, cli_summary):
     return report_data
 
 
-def _record_failure(props, message, log_path=""):
+def _record_failure(props, message, log_path="", state='FAILED'):
     props.last_run_ok = False
+    props.last_run_state = state
     props.last_message = str(message)[:1024]
     props.last_metrics_json = ""
     props.last_cli_report = ""
@@ -567,13 +596,53 @@ class UAV_OT_autoremesher_retopo(Operator):
     )
     bl_options = {'REGISTER', 'UNDO'}
 
+    target_quads_override: IntProperty(
+        name="Target Quads Override",
+        description="Internal target used by the adaptive retopology controller; zero uses the panel settings",
+        default=0,
+        min=0,
+        max=1000000,
+        options={'HIDDEN', 'SKIP_SAVE'},
+    )
+    adaptivity_override: FloatProperty(
+        name="Adaptivity Override",
+        description="Internal native adaptivity value used by the adaptive retopology controller; negative uses the panel setting",
+        default=-1.0,
+        min=-1.0,
+        max=1.0,
+        options={'HIDDEN', 'SKIP_SAVE'},
+    )
+    maximum_seconds_override: IntProperty(
+        name="Maximum Time Override",
+        description="Internal time limit used by the adaptive retopology controller; zero uses the panel setting",
+        default=0,
+        min=0,
+        max=7200,
+        options={'HIDDEN', 'SKIP_SAVE'},
+    )
+
     @classmethod
     def poll(cls, context):
         obj = context.active_object
-        return obj is not None and obj.type == 'MESH' and obj.mode == 'OBJECT'
+        return (
+            obj is not None
+            and obj.type == 'MESH'
+            and obj.mode == 'OBJECT'
+            and not _ACTIVE_AUTO_OPERATORS
+        )
 
     def _prepare(self, context):
-        self._job = _create_job(context, context.active_object, context.scene.uav_autoremesher_props)
+        props = context.scene.uav_autoremesher_props
+        props.last_run_state = 'RUNNING'
+        props.last_run_ok = False
+        self._job = _create_job(
+            context,
+            context.active_object,
+            props,
+            target_quads_override=self.target_quads_override,
+            adaptivity_override=self.adaptivity_override,
+            maximum_seconds_override=self.maximum_seconds_override,
+        )
         self._window_manager = context.window_manager
         self._timer = None
         self._failure_reported = False
@@ -625,6 +694,11 @@ class UAV_OT_autoremesher_retopo(Operator):
             except (ReferenceError, RuntimeError):
                 pass
             self._timer = None
+
+        try:
+            _ACTIVE_AUTO_OPERATORS.remove(self)
+        except ValueError:
+            pass
 
         workspace = getattr(context, "workspace", None)
         if workspace is not None:
@@ -722,6 +796,7 @@ class UAV_OT_autoremesher_retopo(Operator):
         try:
             self._timer = context.window_manager.event_timer_add(0.05, window=context.window)
             context.window_manager.modal_handler_add(self)
+            _ACTIVE_AUTO_OPERATORS.append(self)
             context.workspace.status_text_set("AutoRemesher: exporting evaluated mesh…")
         except Exception as exc:
             return self._fail(context, f"Could not start the modal AutoRemesher job: {exc}")
@@ -741,7 +816,12 @@ class UAV_OT_autoremesher_retopo(Operator):
     def modal(self, context, event):
         if event.type in {'ESC', 'RIGHTMOUSE'} and event.value == 'PRESS':
             self._cleanup(context, terminate=True, restore=True)
-            _record_failure(context.scene.uav_autoremesher_props, "AutoRemesher was cancelled.", self._job["log_path"])
+            _record_failure(
+                context.scene.uav_autoremesher_props,
+                "AutoRemesher was cancelled.",
+                self._job["log_path"],
+                state='CANCELLED',
+            )
             self.report({'WARNING'}, "AutoRemesher was cancelled; the source mesh was kept.")
             return {'CANCELLED'}
 
@@ -784,8 +864,30 @@ class UAV_OT_autoremesher_retopo(Operator):
                 context.scene.uav_autoremesher_props,
                 "AutoRemesher was cancelled.",
                 self._job["log_path"],
+                state='CANCELLED',
             )
             self._cleanup(context, terminate=True, restore=True)
+
+
+def cancel_active_autoremesher(context, reason="Cancelled by the adaptive retopology controller."):
+    """Stop the modal AutoRemesher child job when its controller is cancelled."""
+    if not _ACTIVE_AUTO_OPERATORS:
+        return False
+    operator = _ACTIVE_AUTO_OPERATORS[-1]
+    job = getattr(operator, "_job", None)
+    log_path = str(job.get("log_path", "")) if job else ""
+    _record_failure(
+        context.scene.uav_autoremesher_props,
+        reason,
+        log_path,
+        state='CANCELLED',
+    )
+    operator._cleanup(context, terminate=True, restore=True)
+    return True
+
+
+def autoremesher_is_active():
+    return bool(_ACTIVE_AUTO_OPERATORS)
 
 
 class UAV_OT_autoremesher_export_metrics(Operator):

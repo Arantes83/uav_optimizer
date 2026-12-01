@@ -919,6 +919,18 @@ class UAVAutoRemesherProperties(PropertyGroup):
     )
 
     last_run_ok: BoolProperty(name="Last Run OK", default=False, options={'HIDDEN'})
+    last_run_state: EnumProperty(
+        name="AutoRemesher Job State",
+        items=[
+            ('IDLE', "Idle", "No AutoRemesher job is active"),
+            ('RUNNING', "Running", "AutoRemesher is exporting or processing a mesh"),
+            ('SUCCEEDED', "Succeeded", "The last AutoRemesher job completed"),
+            ('FAILED', "Failed", "The last AutoRemesher job failed"),
+            ('CANCELLED', "Cancelled", "The last AutoRemesher job was cancelled"),
+        ],
+        default='IDLE',
+        options={'HIDDEN'},
+    )
     last_object_name: StringProperty(name="Last Object", default="", options={'HIDDEN'})
     last_message: StringProperty(name="Last Message", default="", options={'HIDDEN'})
     last_log_path: StringProperty(name="Last Log", default="", subtype='FILE_PATH', options={'HIDDEN'})
@@ -938,6 +950,79 @@ class UAVAutoRemesherProperties(PropertyGroup):
     last_degenerate_faces: IntProperty(name="Last Degenerate", default=0, min=0, options={'HIDDEN'})
     last_component_count: IntProperty(name="Last Components", default=0, min=0, options={'HIDDEN'})
     last_target_error_percent: FloatProperty(name="Last Target Error", default=0.0, min=0.0, options={'HIDDEN'})
+
+
+class UAVAdaptiveRetopologyProperties(PropertyGroup):
+    """Controls, progress, and retained candidates for adaptive retopology."""
+
+    engine: EnumProperty(
+        name="Engine",
+        description="Choose a registered engine or use a readiness-based recommendation",
+        items=[
+            ('AUTO', "Recommend", "Choose an available engine from topology readiness and mesh size"),
+            ('AUTOREMESHER', "AutoRemesher", "Use the bundled or configured CLI runtime"),
+            ('QUADRIFLOW', "QuadriFlow", "Use Blender's native QuadriFlow remesher"),
+            ('QUADWILD', "QuadWild", "Use the bundled feature-aware QuadWild engine"),
+        ],
+        default='AUTO',
+    )
+    budget_mode: EnumProperty(
+        name="Budget Mode",
+        description="Select a bounded attempt schedule and ranking weights",
+        items=[
+            ('STRICT_BUDGET', "Strict Budget", "Run one candidate at the exact target"),
+            ('ADAPTIVE_BUDGET', "Adaptive Budget", "Try the exact target and bounded lower targets"),
+            ('QUALITY_FIRST', "Quality First", "Try higher targets within the requested tolerance, then compare candidates"),
+            ('PERFORMANCE_FIRST', "Performance First", "Prefer lower targets within tolerance and shorter processing time"),
+        ],
+        default='ADAPTIVE_BUDGET',
+    )
+    target_quads: IntProperty(
+        name="Target Quads",
+        description="Common target passed only through parameters supported by the selected engine",
+        default=5000,
+        min=4,
+        max=1000000,
+    )
+    target_tolerance_percent: FloatProperty(
+        name="Target Tolerance (%)",
+        description="Maximum target variation used to build candidates for non-strict modes",
+        default=10.0,
+        min=0.0,
+        max=50.0,
+        precision=1,
+    )
+    max_attempts: IntProperty(
+        name="Maximum Attempts",
+        description="Maximum candidate runs; strict budget always runs once",
+        default=2,
+        min=1,
+        max=5,
+    )
+    time_budget_seconds: IntProperty(
+        name="Time Budget (s)",
+        description="Do not start another attempt after this elapsed time; synchronous native calls finish before the controller can check the budget",
+        default=1200,
+        min=1,
+        max=7200,
+    )
+    last_state: EnumProperty(
+        name="Controller State",
+        items=[
+            ('IDLE', "Idle", "No adaptive retopology job is active"),
+            ('RUNNING', "Running", "The controller is preparing or comparing candidates"),
+            ('SUCCEEDED', "Succeeded", "At least one valid candidate was selected"),
+            ('PARTIAL', "Partial", "The job stopped with a valid candidate before all attempts completed"),
+            ('FAILED', "Failed", "No valid candidate was produced"),
+            ('CANCELLED', "Cancelled", "The controller was cancelled; valid candidates remain available"),
+        ],
+        default='IDLE',
+    )
+    last_summary: StringProperty(name="Last Result", default="", maxlen=2048)
+    last_report_json: StringProperty(name="Last Report JSON", default="", maxlen=0, options={'HIDDEN'})
+    last_best_object: PointerProperty(name="Best Candidate", type=Object)
+    last_candidate_collection: PointerProperty(name="Candidate Collection", type=Collection)
+    last_job_id: StringProperty(name="Last Job ID", default="", options={'HIDDEN'})
 
 
 class UAVAutoRemesherPreferences(AddonPreferences):

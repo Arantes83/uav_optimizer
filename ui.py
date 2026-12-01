@@ -76,6 +76,7 @@ class UAV_PT_main_panel(Panel):
         lod    = getattr(scene, "uav_lod_props", None)
         export = getattr(scene, "uav_export_props", None)
         quality = getattr(scene, "uav_quality_props", None)
+        adaptive_retopo = getattr(scene, "uav_retopo_props", None)
         std_uv = getattr(scene, "uav_std_uv_props", None)
 
         missing = [
@@ -88,6 +89,7 @@ class UAV_PT_main_panel(Panel):
                 ("uav_lod_props", lod),
                 ("uav_export_props", export),
                 ("uav_quality_props", quality),
+                ("uav_retopo_props", adaptive_retopo),
                 ("uav_std_uv_props", std_uv),
             )
             if value is None
@@ -325,6 +327,34 @@ class UAV_PT_main_panel(Panel):
                 col.prop(props, "grid_miss_tolerance", text="Miss Tolerance")
                 col.prop(props, "grid_safety_margin",  text="Safety Margin")
                 box.operator("uav.shrinkwrap_retopo", icon='PLAY', text="Run Grid Projection")
+
+            adaptive_box = box.box()
+            adaptive_box.label(text="Adaptive Retopology Controller", icon='PREFERENCES')
+            adaptive_box.prop(adaptive_retopo, "engine", text="Engine")
+            adaptive_box.prop(adaptive_retopo, "budget_mode", text="Budget Mode")
+            adaptive_box.prop(adaptive_retopo, "target_quads", text="Target Quads")
+            if adaptive_retopo.budget_mode != 'STRICT_BUDGET':
+                row = adaptive_box.row(align=True)
+                row.prop(adaptive_retopo, "target_tolerance_percent")
+                row.prop(adaptive_retopo, "max_attempts")
+            adaptive_box.prop(adaptive_retopo, "time_budget_seconds")
+            adaptive_box.operator("uav.adaptive_retopology", icon='PLAY', text="Run Adaptive Retopology")
+            adaptive_box.label(text="Esc stops AutoRemesher. Native calls finish before cancellation.", icon='INFO')
+            if adaptive_retopo.last_summary:
+                result = adaptive_box.box()
+                result.label(
+                    text=adaptive_retopo.last_summary,
+                    icon={
+                        'SUCCEEDED': 'CHECKMARK',
+                        'PARTIAL': 'ERROR',
+                        'FAILED': 'CANCEL',
+                        'CANCELLED': 'CANCEL',
+                    }.get(adaptive_retopo.last_state, 'INFO'),
+                )
+                if adaptive_retopo.last_best_object:
+                    result.label(text=f"Best candidate: {adaptive_retopo.last_best_object.name}", icon='MESH_DATA')
+                if adaptive_retopo.last_candidate_collection:
+                    result.label(text=f"Candidates: {adaptive_retopo.last_candidate_collection.name}", icon='OUTLINER_COLLECTION')
 
         # -- 4. UV Seams ----------------------------------------------
         box = layout.box()
