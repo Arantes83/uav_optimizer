@@ -20,20 +20,41 @@ import sys
 import bpy
 
 # ---------------------------------------------------------------------------
-# QuadWild DLL discovery — adds the lib folder to PATH / DLL search path
+# Native DLL discovery — retain DLL directory handles for this module's lifetime
 # ---------------------------------------------------------------------------
 _addon_dir = os.path.dirname(os.path.abspath(__file__))
 _dll_dir   = os.path.join(_addon_dir, "quadwild_lib")
-
 _uvpack_dll_dir = os.path.join(_addon_dir, "uvpack_lib")
+_autoremesher_runtime_dir = os.path.join(
+    _addon_dir,
+    "third_party",
+    "autoremesher",
+    "runtime",
+    "windows-x64",
+    "meshforge",
+    "1.2.0",
+)
+_DLL_SEARCH_HANDLES = locals().get("_DLL_SEARCH_HANDLES", [])
+_DLL_SEARCHED_PATHS = locals().get("_DLL_SEARCHED_PATHS", set())
 
-for _d in (_dll_dir, _uvpack_dll_dir):
+for _d in (_dll_dir, _uvpack_dll_dir, _autoremesher_runtime_dir):
     if os.path.isdir(_d):
-        if _d not in os.environ.get("PATH", ""):
+        _normalized_dir = os.path.normcase(os.path.abspath(_d))
+        _normalized_path_entries = {
+            os.path.normcase(os.path.abspath(_entry.strip('"')))
+            for _entry in os.environ.get("PATH", "").split(os.pathsep)
+            if _entry.strip('"')
+        }
+        if _normalized_dir not in _normalized_path_entries:
             os.environ["PATH"] = _d + os.pathsep + os.environ.get("PATH", "")
-        if sys.platform == "win32" and hasattr(os, "add_dll_directory"):
+        if (
+            sys.platform == "win32"
+            and hasattr(os, "add_dll_directory")
+            and _normalized_dir not in _DLL_SEARCHED_PATHS
+        ):
             try:
-                os.add_dll_directory(_d)
+                _DLL_SEARCH_HANDLES.append(os.add_dll_directory(_d))
+                _DLL_SEARCHED_PATHS.add(_normalized_dir)
             except OSError:
                 pass
 

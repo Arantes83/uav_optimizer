@@ -32,6 +32,8 @@ uvpack_cpp/*.o
 uvpack_cpp/*.a
 
 third_party/autoremesher/runtime/
+/scripts/build_autoremesher.ps1
+/scripts/package_meshforge.ps1
 .vscode/
 .edge_profile/
 puppeteer-config.json

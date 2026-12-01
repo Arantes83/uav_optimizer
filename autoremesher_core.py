@@ -21,6 +21,15 @@ WINDOWS_RUNTIME_RELATIVE_PATH = Path(
     AUTOREMESHER_VERSION,
     "autoremesher.exe",
 )
+WINDOWS_MESHFORGE_RUNTIME_RELATIVE_PATH = Path(
+    "third_party",
+    "autoremesher",
+    "runtime",
+    "windows-x64",
+    "meshforge",
+    AUTOREMESHER_VERSION,
+    "meshforge_autoremesher.exe",
+)
 
 
 def resolve_target_quads(
@@ -157,7 +166,7 @@ def to_legacy_cli_path(path, platform=None, short_path_resolver=None):
 
 
 def resolve_executable(addon_dir, manual_path="", platform=None):
-    """Resolve a manual executable first, then the versioned local runtime."""
+    """Resolve the manual override, bundled MeshForge build, then official fallback."""
     platform = platform or sys.platform
     addon_dir = Path(addon_dir)
     if str(manual_path).strip():
@@ -168,7 +177,10 @@ def resolve_executable(addon_dir, manual_path="", platform=None):
         return manual.resolve() if manual.is_file() else None
 
     if platform == "win32":
-        candidates = [addon_dir / WINDOWS_RUNTIME_RELATIVE_PATH]
+        candidates = [
+            addon_dir / WINDOWS_MESHFORGE_RUNTIME_RELATIVE_PATH,
+            addon_dir / WINDOWS_RUNTIME_RELATIVE_PATH,
+        ]
     elif platform.startswith("linux"):
         candidates = [
             addon_dir / "third_party" / "autoremesher" / "runtime" / "linux-x64" / AUTOREMESHER_VERSION / "autoremesher"

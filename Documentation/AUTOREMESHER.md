@@ -1,28 +1,22 @@
 # AutoRemesher integration
 
-MeshForge UAV calls the official AutoRemesher command-line program as a separate process. The integration uses the Windows x64 release `1.2.0`, pinned to upstream commit `d9ef96bd72f0b134dd7e51acf5904f32a5679704`.
+MeshForge UAV calls AutoRemesher as a separate process. The default Windows x64 package includes the MeshForge headless build, based on upstream `1.2.0` at commit `d9ef96bd72f0b134dd7e51acf5904f32a5679704`. The package preserves the upstream MIT license and acknowledgements.
 
 The source mesh stays in the scene. MeshForge evaluates it, writes a temporary OBJ, runs AutoRemesher, imports the result, checks it, and adds it to a result collection. After success, Blender hides the source and selects the result. A failed run keeps the source and restores the previous selection.
 
-## Install the runtime
+## Runtime selection
 
-The runtime is local and ignored by Git. From the add-on root, run:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\install_autoremesher.ps1
-```
-
-The installer downloads the pinned upstream ZIP. It checks the archive SHA-256, builds a sibling staging folder, and verifies each payload and the generated manifest before it activates the runtime. If the directory swap fails, it restores the prior runtime. If the rollback operation also fails, it keeps the old runtime in a backup folder and prints that path for manual recovery. The expected executable path is:
+The install ZIP includes this Windows x64 executable:
 
 ```text
-third_party/autoremesher/runtime/windows-x64/1.2.0/autoremesher.exe
+third_party/autoremesher/runtime/windows-x64/meshforge/1.2.0/meshforge_autoremesher.exe
 ```
 
-To use another official-compatible executable, set its path in **Edit > Preferences > Add-ons > MeshForge UAV > AutoRemesher Runtime**. An empty field selects the local runtime. The add-on currently discovers the local binary on Windows x64; the code has candidate paths for other platforms, but this package does not include those builds.
+MeshForge checks the executable path in add-on preferences first. If that field is empty, Windows x64 selects the bundled MeshForge build. A local checkout can use the official runtime at `third_party/autoremesher/runtime/windows-x64/1.2.0/autoremesher.exe` as a fallback. The install ZIP does not include this Qt-based fallback.
 
-The release ZIP includes the runtime libraries. The project retains the upstream MIT license, acknowledgements, and notices under `third_party/autoremesher/licenses/`. The manifest records the upstream repository, version, commit, archive and file hashes, platform, license, dependencies, and upstream build instructions.
+The headless runtime does not load Qt. It needs `tbb.dll` and the three listed Microsoft Visual C++ runtime DLLs in the same folder. Its manifest records file hashes, upstream commit, compiler, build flags, runtime imports, and license files.
 
-The official release already contains a working CLI, so this integration does not compile a fork or provide a custom driver. If rebuilding the upstream project is needed, use the pinned source and build instructions in `third_party/autoremesher/manifest.template.json`.
+To rebuild the executable, run `scripts/build_autoremesher.ps1`. It locates Visual Studio through `vswhere.exe`, starts the x64 MSVC environment, checks Qt 5.15.2 and CMake, builds the original CLI for compatibility comparison, builds the headless executable, and stages the required runtime DLLs. See [AutoRemesher build notes](AUTOREMESHER_BUILD.md).
 
 ## Run a retopology
 
@@ -74,20 +68,10 @@ The result uses the existing MeshForge pipeline metadata and can continue to UV 
 
 ## Validation performed
 
-The integration was exercised with Blender 4.5.10 LTS and the official runtime on synthetic meshes: subdivided cube, triangulated sphere, sharp cylinder, organic monkey, open terrain, disconnected components, and large world coordinates. Degenerate input and import failure were checked. The actual CLI was also tested with a path containing spaces.
+The original Blender integration was exercised with Blender 4.5.10 LTS and the official runtime on synthetic meshes: subdivided cube, triangulated sphere, sharp cylinder, organic monkey, open terrain, disconnected components, and large world coordinates. Degenerate input and import failure were checked. The actual CLI was also tested with a path containing spaces.
 
 Separate Blender smoke runs also completed QuadriFlow on a subdivided cube, QuadWild on a subdivided cube, and the QEM single-object processing path on a subdivided cube. These runs checked that the existing methods still produce output after add-on registration changes.
 
-The tested small meshes did not meet the default 5% quad-count tolerance. MeshForge reported the actual count and target error. This is an observed limitation of approximate targets, not a test pass for target accuracy. The native UV pack operation completed without changing the tested UV layout. LOD preview and engine export were exercised; LOD generation and texture baking were not part of this validation run.
+The custom build was run against six CLI input classes (subdivided cube, triangulated sphere, cylinder, organic surface, open terrain, and disconnected components) at two target budgets, against the official executable and an upstream-source Qt CLI build. All 36 remesh runs produced an OBJ and report. The headless output matched the official quad count in most cases. A few cases differed by up to 26 quads. This test does not identify whether those differences came from the build or from algorithm variation. The p95 sampled symmetric surface distance was below 0.045 of the input bounding-box diagonal for closed meshes at the 256-quad target. Open terrain and disconnected meshes at the low target had larger errors. Quad targets remain approximate.
 
-Run the add-on test suite from the repository root:
-
-```powershell
-python -m unittest discover -s tests -v
-```
-
-Run the Blender integration script with the Blender executable installed on the machine:
-
-```powershell
-& 'C:\Program Files\Blender Foundation\Blender 4.5\blender.exe' --background --python tests\blender\test_autoremesher_integration.py
-```
+The headless process was also terminated during a 500,000-triangle terrain run. It stopped with a non-zero exit code. This verifies process-level cancellation. It does not verify Blender's modal operator or UI response. The bundled ZIP still needs a Blender install test on the user's machine.
