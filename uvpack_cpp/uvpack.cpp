@@ -1,6 +1,8 @@
 #include "uvpack.h"
+#include "uvpack_cuda_bridge.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -13,6 +15,7 @@
 #include <vector>
 
 static const float INF = std::numeric_limits<float>::infinity();
+static std::atomic<int> g_last_backend_used_cuda{0};
 
 struct IslandInfo {
     float w;
@@ -323,8 +326,13 @@ struct MaxRects {
 struct PixelAtlas {
     int res;
     std::vector<uint8_t> data;
+    bool use_cuda;
+    int occupied_height = 0;
 
-    explicit PixelAtlas(int resolution) : res(resolution), data(static_cast<size_t>(resolution) * resolution, 0) {}
+    explicit PixelAtlas(int resolution, bool enable_cuda)
+        : res(resolution),
+          data(static_cast<size_t>(resolution) * resolution, 0),
+          use_cuda(enable_cuda) {}
 
     bool fits(const PixelMask& mask, int px, int py) const {
         if (mask.w > res || mask.h > res) {
@@ -353,6 +361,7 @@ struct PixelAtlas {
     }
 
     void place(const PixelMask& mask, int px, int py) {
+        occupied_height = std::max(occupied_height, py + mask.h);
         for (int row = 0; row < mask.h; ++row) {
             const uint8_t* src = mask.data.data() + row * res;
             uint8_t* dst = data.data() + (py + row) * res + px;
@@ -374,6 +383,23 @@ struct PixelAtlas {
     std::pair<int, int> find_position(const PixelMask& mask) const {
         if (mask.w > res || mask.h > res) {
             return {-1, -1};
+        }
+        if (use_cuda && occupied_height > 0) {
+            const int candidate_y_limit = std::min(res - mask.h, occupied_height);
+            const int candidate_count = (res - mask.w + 1) * (candidate_y_limit + 1);
+            const long long estimated_work = static_cast<long long>(candidate_count) * mask.w * mask.h;
+            if (estimated_work >= 250000) {
+                int cuda_x = -1;
+                int cuda_y = -1;
+                const int result = uvpack_cuda_try_find_position(
+                    data.data(), mask.data.data(), res, mask.w, mask.h,
+                    candidate_y_limit, &cuda_x, &cuda_y
+                );
+                if (result == 1) {
+                    g_last_backend_used_cuda.store(1, std::memory_order_relaxed);
+                    return {cuda_x, cuda_y};
+                }
+            }
         }
         for (int py = 0; py <= res - mask.h; ++py) {
             for (int px = 0; px <= res - mask.w; ++px) {
@@ -718,7 +744,7 @@ static float attempt_pixel(const std::vector<IslandInfo>& data,
                            std::vector<Place>& out) {
     const int res = std::max(1, cfg.resolution);
     const int margin_px = std::max(0, static_cast<int>(std::ceil(cfg.margin * res)));
-    PixelAtlas atlas(res);
+    PixelAtlas atlas(res, cfg.use_cuda != 0 && uvpack_cuda_backend_available() != 0);
     out.assign(data.size(), {0.0f, 0.0f, 0.0f});
 
     float total_area = 0.0f;
@@ -1055,6 +1081,7 @@ static float sa_opt(const std::vector<IslandInfo>& data,
 
 UVPACK_API float uvpack_run(const UVIsland* islands, int n_islands,
                             const UVPackConfig* cfg, UVPlacement* out) {
+    g_last_backend_used_cuda.store(0, std::memory_order_relaxed);
     if (!islands || n_islands <= 0 || !cfg || !out) {
         return 0.0f;
     }
@@ -1121,5 +1148,13 @@ UVPACK_API float uvpack_run(const UVIsland* islands, int n_islands,
 }
 
 UVPACK_API const char* uvpack_version(void) {
-    return "uvpack 1.2.1";
+    return "uvpack 1.3.0";
+}
+
+UVPACK_API int uvpack_cuda_available(void) {
+    return uvpack_cuda_backend_available();
+}
+
+UVPACK_API int uvpack_last_backend_used_cuda(void) {
+    return g_last_backend_used_cuda.load(std::memory_order_relaxed);
 }

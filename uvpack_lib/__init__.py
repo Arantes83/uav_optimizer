@@ -38,6 +38,7 @@ class UVPackConfig(Structure):
         ('sa_initial_temp', c_float),
         ('sa_cooling_rate', c_float),
         ('min_occupancy', c_float),
+        ('use_cuda', c_int),
     ]
 
 
@@ -89,6 +90,10 @@ def _collect_library_candidates(base_dir, system):
         candidates.append(candidate)
 
     for candidate in glob(path.join(base_dir, pattern)):
+        # The optional GPU companion uses a related filename but does not
+        # export the CPU packer's uvpack_run ABI.
+        if path.basename(candidate).lower().startswith('lib_uvpack_cuda'):
+            continue
         add_candidate(candidate)
     if path.exists(fallback_path):
         add_candidate(fallback_path)
@@ -116,6 +121,18 @@ class UVPackLib:
                 lib.uvpack_run.restype = c_float
                 lib.uvpack_version.argtypes = []
                 lib.uvpack_version.restype = c_char_p
+                try:
+                    lib.uvpack_cuda_available.argtypes = []
+                    lib.uvpack_cuda_available.restype = c_int
+                    self._cuda_available_fn = lib.uvpack_cuda_available
+                except AttributeError:
+                    self._cuda_available_fn = None
+                try:
+                    lib.uvpack_last_backend_used_cuda.argtypes = []
+                    lib.uvpack_last_backend_used_cuda.restype = c_int
+                    self._last_cuda_used_fn = lib.uvpack_last_backend_used_cuda
+                except AttributeError:
+                    self._last_cuda_used_fn = None
                 version_text = lib.uvpack_version().decode(errors='replace')
                 version_tuple = _parse_version_tuple(version_text)
                 if version_tuple < MIN_DLL_VERSION:
@@ -127,7 +144,7 @@ class UVPackLib:
                 loaded_path = candidate
                 self._version_text = version_text
                 break
-            except OSError as exc:
+            except (OSError, AttributeError) as exc:
                 load_errors.append(f"{candidate}: {exc}")
 
         if loaded is None:
@@ -140,11 +157,20 @@ class UVPackLib:
 
         self._lib = loaded
         self._lib_path = loaded_path
+        self.last_backend_used = 'CPU'
 
     def version(self):
         return self._version_text
 
-    def pack(self, islands_data: list, props, min_occupancy: float = 0.0):
+    def cuda_available(self):
+        if self._cuda_available_fn is None:
+            return False
+        try:
+            return bool(self._cuda_available_fn())
+        except Exception:
+            return False
+
+    def pack(self, islands_data: list, props, min_occupancy: float = 0.0, use_cuda: bool = False):
         n = len(islands_data)
         if n == 0:
             return [], 0.0
@@ -198,6 +224,7 @@ class UVPackLib:
             sa_initial_temp=props.sa_initial_temp,
             sa_cooling_rate=props.sa_cooling_rate,
             min_occupancy=min_occupancy,
+            use_cuda=1 if use_cuda and self.cuda_available() else 0,
         )
         c_out = (UVPlacement * n)()
 
@@ -205,6 +232,16 @@ class UVPackLib:
             occ = self._lib.uvpack_run(c_islands, n, byref(cfg), c_out)
         except Exception as exc:
             raise UVPackException(f'uvpack_run failed: {exc}') from exc
+
+        try:
+            cuda_was_used = bool(
+                use_cuda
+                and self._last_cuda_used_fn is not None
+                and self._last_cuda_used_fn()
+            )
+        except Exception:
+            cuda_was_used = False
+        self.last_backend_used = 'CUDA' if cuda_was_used else 'CPU'
 
         placements = [
             {'id': c_out[i].id, 'x': c_out[i].x, 'y': c_out[i].y, 'angle': c_out[i].angle}
