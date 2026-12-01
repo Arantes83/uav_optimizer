@@ -111,6 +111,7 @@ from . import uv_utils
 from . import addon_images
 from . import mesh_diagnostics
 from . import op_adaptive_seams as adaptive_seam_operators
+from . import op_adaptive_retopology as adaptive_retopology_operators
 
 from .properties import (
     UAVOptimizerProperties, UAVQuadWildProperties,
@@ -319,6 +320,7 @@ def register():
         _safe_register_scene_prop(name, prop_type)
     mesh_diagnostics.register_handlers()
     adaptive_seam_operators.register_handlers()
+    adaptive_retopology_operators.register_handlers()
     register_geometry_classification_handlers()
     pipeline_controller.register_handlers()
 
@@ -326,6 +328,7 @@ def register():
 def unregister():
     pipeline_controller.unregister_handlers()
     unregister_geometry_classification_handlers()
+    adaptive_retopology_operators.unregister_handlers()
     adaptive_seam_operators.unregister_handlers()
     mesh_diagnostics.unregister_handlers()
     for name, _prop_type in reversed(SCENE_PROPS):
