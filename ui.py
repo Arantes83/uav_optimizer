@@ -268,6 +268,8 @@ class UAV_PT_main_panel(Panel):
                 column.use_property_decorate = False
                 column.prop(props, "adaptive_feature_angle")
                 column.prop(props, "adaptive_curvature_sensitivity")
+                column.prop(props, "adaptive_concavity_sensitivity")
+                column.prop(props, "adaptive_narrowness_sensitivity")
                 column.prop(props, "adaptive_island_count_preference")
                 column.prop(props, "adaptive_minimum_island_area")
                 column.prop(props, "adaptive_seam_length_weight")
@@ -285,8 +287,12 @@ class UAV_PT_main_panel(Panel):
 
                 row = box.row(align=True)
                 row.operator("uav.preview_adaptive_seams", icon='HIDE_OFF', text="Preview")
+                row.operator("uav.clear_adaptive_seam_preview", icon='X', text="Clear Preview")
                 generate_label = "Generate Hybrid Seams" if props.seam_method == 'HYBRID' else "Generate Adaptive Seams"
                 row.operator("uav.generate_adaptive_seams", icon='MOD_BOOLEAN', text=generate_label)
+                row = box.row(align=True)
+                row.operator("uav.restore_adaptive_seams", text="Restore Previous")
+                row.operator("uav.remove_generated_adaptive_seams", text="Remove Generated")
                 box.operator(
                     "uav.generate_adaptive_seams_and_unwrap",
                     icon='UV',
