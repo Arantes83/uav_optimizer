@@ -1739,6 +1739,7 @@ class UAVPipelineProperties(PropertyGroup):
 
     preset: EnumProperty(
         name="Workflow Preset",
+        description="Choose a workflow, then click Apply Preset to update its stages and settings",
         items=[
             ('GAME_READY', "Game Ready", "Retopology, UVs, bake, LODs, and optional export for a game asset"),
             ('HIGH_FIDELITY', "High Fidelity", "Higher retopology and packing budgets for close-up assets"),

@@ -117,9 +117,12 @@ class UAV_PT_main_panel(Panel):
 
         pipeline_box = layout.box()
         pipeline_box.label(text="One-Click Asset Pipeline", icon='PLAY')
-        row = pipeline_box.row(align=True)
-        row.prop(pipeline, "preset", text="Workflow")
-        row.operator("uav.apply_pipeline_preset", text="Apply Preset", icon='PREFERENCES')
+        pipeline_box.prop(pipeline, "preset", text="Workflow")
+        pipeline_box.operator(
+            "uav.apply_pipeline_preset",
+            text="Apply Preset",
+            icon='CHECKMARK',
+        )
         pipeline_box.label(text="Presets map to existing controls. Review stage switches before starting.", icon='INFO')
 
         switches = pipeline_box.column(align=True)
