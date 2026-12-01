@@ -34,6 +34,7 @@ The current supported panel flow is:
 ## Features
 
 - Clean dense photogrammetry, LiDAR, scan, and terrain meshes before destructive processing
+- Analyze topology, face shape, UV metrics, and optional sampled distance against a reference mesh
 - Remove duplicate vertices, degenerate faces, spikes, and inconsistent mesh data
 - Simplify meshes with Blender decimation, True QEM, or edge-length driven reduction
 - Preserve the source mesh through rollback-safe simplification and LOD workflows
@@ -253,6 +254,7 @@ uav_optimizer/
 - Adaptive Seams: [Documentation/ADAPTIVE_SEAMS.md](Documentation/ADAPTIVE_SEAMS.md)
 - UV packing backends: [Documentation/UV_PACKING.md](Documentation/UV_PACKING.md)
 - Multi-engine export: [Documentation/ENGINE_EXPORT.md](Documentation/ENGINE_EXPORT.md)
+- Mesh quality analysis: [Documentation/MESH_QUALITY.md](Documentation/MESH_QUALITY.md)
 - AutoRemesher: [Documentation/AUTOREMESHER.md](Documentation/AUTOREMESHER.md)
 
 ## Development
