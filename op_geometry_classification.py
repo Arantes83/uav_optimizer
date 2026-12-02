@@ -20,14 +20,7 @@ def _invalidate_geometry_classification(_scene, depsgraph):
         mesh = getattr(obj, "data", None)
         for update in depsgraph.updates:
             updated_id = update.id
-            object_geometry_changed = (
-                updated_id == obj
-                and (
-                    bool(getattr(update, "is_updated_transform", False))
-                    or bool(getattr(update, "is_updated_geometry", False))
-                )
-            )
-            if object_geometry_changed or (mesh is not None and updated_id == mesh):
+            if updated_id == obj or (mesh is not None and updated_id == mesh):
                 props.last_report_ok = False
                 props.presets_applied = False
                 props.last_summary = "Geometry changed. Analyze the shape again."
