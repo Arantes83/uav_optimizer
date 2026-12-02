@@ -37,6 +37,7 @@ The current supported panel flow is:
 - Analyze topology, face shape, UV metrics, and optional sampled distance against a reference mesh
 - Classify geometric patterns with bounded evidence and suggest non-destructive processing presets
 - Recommend a retopology engine and compare bounded candidates while preserving the source mesh
+- Run the configurable one-click asset pipeline with stage logs, checkpoints, retry, and safe cancellation between supported operations
 - Remove duplicate vertices, degenerate faces, spikes, and inconsistent mesh data
 - Simplify meshes with Blender decimation, True QEM, or edge-length driven reduction
 - Preserve the source mesh through rollback-safe simplification and LOD workflows
@@ -64,6 +65,7 @@ The current supported panel flow is:
 
 See [Adaptive and Hybrid Seams](Documentation/ADAPTIVE_SEAMS.md) for algorithm details, controls, limits, and test results.
 See [Geometry Classification](Documentation/GEOMETRY_CLASSIFICATION.md) for its descriptors, limits, and heuristic rules.
+See [One-Click Asset Pipeline](Documentation/PIPELINE.md) for stage contracts, presets, checkpoints, and cancellation limits.
 
 ## Packing Backends
 

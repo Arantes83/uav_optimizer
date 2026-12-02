@@ -512,6 +512,24 @@ class UAV_OT_adaptive_retopology(Operator):
             self.report({'WARNING'}, props.last_summary)
 
         adaptive_retopology.restore_view_state(context, job["source_state"])
+        try:
+            from .pipeline_controller import complete_external_stage
+
+            complete_external_stage(
+                context,
+                "RETOPOLOGY",
+                state,
+                props.last_summary,
+                result_object=best,
+                created_objects=(
+                    tuple(job["candidate_collection"].objects)
+                    if job.get("candidate_collection") is not None
+                    else ()
+                ),
+                result_collection=job.get("candidate_collection"),
+            )
+        except Exception as exc:
+            print(f"MeshForge pipeline retopology callback failed: {exc}")
         self._set_status(context, None)
         timer = job.get("timer")
         if timer is not None:
@@ -616,13 +634,29 @@ class UAV_OT_adaptive_retopology(Operator):
 
     def modal(self, context, event):
         job = getattr(self, "_job", None)
-        if job and job.get("interrupted_by_file_load"):
+        if job is None:
+            return {'CANCELLED'}
+        if job.get("interrupted_by_file_load"):
             self._job = None
             return {'CANCELLED'}
+
+        pipeline_props = getattr(context.scene, "uav_pipeline_props", None)
+        if (
+            pipeline_props is not None
+            and pipeline_props.state == 'RUNNING'
+            and pipeline_props.awaiting_stage_id == "RETOPOLOGY"
+            and pipeline_props.cancel_requested
+            and not job.get("cancel_requested")
+        ):
+            if job.get("auto_waiting"):
+                cancel_active_autoremesher(context, "AutoRemesher was stopped by the MeshForge pipeline controller.")
+                job["cancel_requested"] = True
+                return {'RUNNING_MODAL'}
+            return self._finish(context, 'CANCELLED')
         if event.type in {'ESC', 'RIGHTMOUSE'} and event.value == 'PRESS':
-            if self._job.get("auto_waiting"):
+            if job.get("auto_waiting"):
                 cancel_active_autoremesher(context, "AutoRemesher was cancelled by the adaptive controller.")
-                self._job["cancel_requested"] = True
+                job["cancel_requested"] = True
                 return {'PASS_THROUGH'}
             return self._finish(context, 'CANCELLED')
         if event.type != 'TIMER':

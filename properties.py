@@ -1734,6 +1734,76 @@ class UAVGeometryClassificationProperties(PropertyGroup):
     presets_applied: BoolProperty(name="Suggested Presets Applied", default=False, options={'HIDDEN'})
 
 
+class UAVPipelineProperties(PropertyGroup):
+    """Controls and persisted checkpoint state for the modular asset pipeline."""
+
+    preset: EnumProperty(
+        name="Workflow Preset",
+        description="Choose a workflow, then click Apply Preset to update its stages and settings",
+        items=[
+            ('GAME_READY', "Game Ready", "Retopology, UVs, bake, LODs, and optional export for a game asset"),
+            ('HIGH_FIDELITY', "High Fidelity", "Higher retopology and packing budgets for close-up assets"),
+            ('FAST_PROCESSING', "Fast Processing", "Fast QEM, UV generation, and short packing search"),
+            ('MOBILE', "Mobile", "Lower retopology and texture targets with LOD generation"),
+            ('ENVIRONMENT', "Environment", "Open-surface quality scoring and terrain-aware seams"),
+            ('ARCHITECTURE', "Architecture", "Architecture seam preset and higher packing quality"),
+            ('ORGANIC', "Organic", "Organic seam preset and higher packing quality"),
+            ('TERRAIN', "Terrain", "Open-surface scoring, terrain seams, and fast packing"),
+            ('CUSTOM', "Custom", "Use the individual stage switches and current MeshForge settings"),
+        ],
+        default='CUSTOM',
+    )
+    allow_repair: BoolProperty(
+        name="Allow Repair",
+        description="Run the selected repair policy on the job copy. This does not change the original mesh data",
+        default=False,
+    )
+    use_qem: BoolProperty(name="QEM Simplification", default=False)
+    use_retopology: BoolProperty(name="Adaptive Retopology", default=False)
+    use_seams: BoolProperty(name="Adaptive Seams", default=True)
+    use_unwrap: BoolProperty(name="UV Unwrap", default=True)
+    use_packing: BoolProperty(name="UV Packing", default=True)
+    use_bake: BoolProperty(name="Bake Textures", default=False)
+    use_lods: BoolProperty(name="Generate LODs", default=False)
+    use_export: BoolProperty(name="Export Asset", default=False)
+
+    state: EnumProperty(
+        name="Pipeline State",
+        items=[
+            ('IDLE', "Idle", "No pipeline job is active"),
+            ('RUNNING', "Running", "Pipeline stages are running"),
+            ('SUCCEEDED', "Succeeded", "All enabled stages completed"),
+            ('PARTIAL', "Partial", "The pipeline completed with one or more partial stage results"),
+            ('FAILED', "Failed", "A stage failed; the last valid checkpoint can be retried"),
+            ('CANCELLED', "Cancelled", "The pipeline stopped at a saved checkpoint"),
+        ],
+        default='IDLE',
+    )
+    progress: FloatProperty(name="Progress", default=0.0, min=0.0, max=1.0, subtype='FACTOR')
+    stage_count: IntProperty(name="Stage Count", default=0, min=0, options={'HIDDEN'})
+    next_stage_index: IntProperty(name="Next Stage", default=0, min=0, options={'HIDDEN'})
+    current_stage_id: StringProperty(name="Current Stage ID", default="", options={'HIDDEN'})
+    current_stage_name: StringProperty(name="Current Stage", default="")
+    awaiting_stage_id: StringProperty(name="Awaiting Operator", default="", options={'HIDDEN'})
+    last_completed_stage_id: StringProperty(name="Last Completed Stage", default="", options={'HIDDEN'})
+    last_summary: StringProperty(name="Pipeline Result", default="", maxlen=2048)
+    stage_plan_json: StringProperty(name="Stage Plan JSON", default="[]", maxlen=0, options={'HIDDEN'})
+    stage_log_json: StringProperty(name="Stage Log JSON", default="[]", maxlen=0, options={'HIDDEN'})
+
+    job_id: StringProperty(name="Job ID", default="", options={'HIDDEN'})
+    source_object: PointerProperty(name="Original Source", type=Object, options={'HIDDEN'})
+    work_object: PointerProperty(name="Current Work Mesh", type=Object, options={'HIDDEN'})
+    checkpoint_work_object: PointerProperty(name="Checkpoint Object", type=Object, options={'HIDDEN'})
+    output_collection: PointerProperty(name="Pipeline Output Collection", type=Collection, options={'HIDDEN'})
+    checkpoint_mesh: PointerProperty(name="Checkpoint Mesh Data", type=bpy.types.Mesh, options={'HIDDEN'})
+    source_signature: StringProperty(name="Source Signature", default="", options={'HIDDEN'})
+    source_was_hidden: BoolProperty(name="Source Was Hidden", default=False, options={'HIDDEN'})
+    checkpoint_signature: StringProperty(name="Checkpoint Signature", default="", options={'HIDDEN'})
+    configuration_signature: StringProperty(name="Configuration Signature", default="", options={'HIDDEN'})
+    resume_available: BoolProperty(name="Resume Available", default=False, options={'HIDDEN'})
+    cancel_requested: BoolProperty(name="Cancel Requested", default=False, options={'HIDDEN'})
+
+
 class UAVExportProperties(PropertyGroup):
     """Parameters for engine export. Registered as Scene.uav_export_props."""
 
